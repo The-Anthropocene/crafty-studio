@@ -1,0 +1,397 @@
+{
+  "id": "crafty-refmod-maker-v3-1",
+  "revision": 0,
+  "last_node_id": 7,
+  "last_link_id": 5,
+  "nodes": [
+    {
+      "id": 1,
+      "type": "MarkdownNote",
+      "pos": [
+        40,
+        80
+      ],
+      "size": [
+        420,
+        440
+      ],
+      "flags": {},
+      "order": 0,
+      "mode": 0,
+      "inputs": [],
+      "outputs": [],
+      "title": "Start Here · RefMod Maker Guide",
+      "properties": {},
+      "widgets_values": [
+        "# Crafty RefMod Maker — Pure Crafty v3.1\n\nBuilds reusable **`.safetensors` RefMod bundles** (`ComfyUI/models/refmods/`) that plug straight into **`01 - Crafty H3 Video`** (`Crafty Showrunner Director`) without re-uploading 10 images every run.\n\n### 30-Second Recipe\n1. Put **3–6 crisp photos of ONE character** into a folder (varied angles: front headshot, 3/4, profile, natural backgrounds).\n   - **Pro Tip:** Name your best tight front headshot `01_face.png` so it anchors the framing!\n2. Paste that folder path into **2 · Source Photo Folder** (absolute path, or folder name inside `ComfyUI/input/`).\n3. Give it a clean `name` (e.g. `Character_A`) in **3 · Extract H3 RefMod** and click **Queue**.\n   - **Why `Full Reference` (`704px`) for Faces?** Preserves crisp facial geometry. Keep stacks lean (`3–6` photos) because each stacked photo adds ~1,000–1,400 DiT + Qwen-VL tokens during generation.\n   - **Why `Compressed Reference` for Styles/Outfits?** Tiny token budget (`~50–512 tok`), great for lighting/costumes — avoid for faces.\n4. Check **4 · Sanity Preview** to confirm Frame 1 decoded cleanly out of the saved `.safetensors`.\n5. In **`01 - Crafty H3 Video`**, click `↻` in Showrunner Director's **RefMods** section, pick `Character_A`, and reference it as `<RefMod 1:Character_A>`!\n"
+      ],
+      "color": "#1e293b",
+      "bgcolor": "#0f172a"
+    },
+    {
+      "id": 2,
+      "type": "MarkdownNote",
+      "pos": [
+        40,
+        545
+      ],
+      "size": [
+        420,
+        325
+      ],
+      "flags": {},
+      "order": 1,
+      "mode": 0,
+      "inputs": [],
+      "outputs": [],
+      "title": "Model Links & Storage Folders",
+      "properties": {},
+      "widgets_values": [
+        "## Model Links & Required Pack\n\n### Video VAE (1-Click Auto-Download Supported)\n- **H3 Video VAE (Full FP16):** [minimax_h3_video_vae_fp16.safetensors](https://huggingface.co/Comfy-Org/MiniMax-H3/resolve/main/vae/minimax_h3_video_vae_fp16.safetensors) (`4.85 GB`) -> `ComfyUI/models/vae/`\n\n> **Why Full FP16 instead of INT8 Sol VAE here?** RefMod extraction only runs **once** per character — using full FP16 Video VAE bakes cleaner facial & skin micro-detail into every future render that uses the RefMod.\n\n### Required Custom Node Pack\n- `ComfyUI-MiniMaxH3Mod` *(provides Folder Loader, Extract & Inspect nodes)*\n\n### Storage Layout\n```text\nComfyUI/models/\n├── vae/\n│   └── minimax_h3_video_vae_fp16.safetensors\n└── refmods/\n    └── <your_character>.safetensors  (auto-created on Queue!)\n```\n"
+      ],
+      "color": "#14532d",
+      "bgcolor": "#052e16"
+    },
+    {
+      "id": 3,
+      "type": "VAELoader",
+      "pos": [
+        495,
+        80
+      ],
+      "size": [
+        400,
+        72
+      ],
+      "flags": {},
+      "order": 2,
+      "mode": 0,
+      "inputs": [],
+      "outputs": [
+        {
+          "name": "VAE",
+          "type": "VAE",
+          "links": [
+            1,
+            4
+          ]
+        }
+      ],
+      "title": "1 · Video VAE (Full FP16 Master)",
+      "properties": {
+        "Node name for S&R": "VAELoader",
+        "models": [
+          {
+            "name": "minimax_h3_video_vae_fp16.safetensors",
+            "url": "https://huggingface.co/Comfy-Org/MiniMax-H3/resolve/main/vae/minimax_h3_video_vae_fp16.safetensors",
+            "directory": "vae"
+          }
+        ]
+      },
+      "widgets_values": [
+        "minimax_h3_video_vae_fp16.safetensors"
+      ],
+      "widgets_values_named": {
+        "vae_name": "minimax_h3_video_vae_fp16.safetensors"
+      },
+      "color": "#3f1d2b",
+      "bgcolor": "#1f0f17"
+    },
+    {
+      "id": 4,
+      "type": "MiniMaxH3RefModFolderLoader",
+      "pos": [
+        495,
+        185
+      ],
+      "size": [
+        400,
+        175
+      ],
+      "flags": {},
+      "order": 3,
+      "mode": 0,
+      "inputs": [],
+      "outputs": [
+        {
+          "name": "refs",
+          "type": "H3_REF_LIST",
+          "links": [
+            2
+          ]
+        },
+        {
+          "name": "count",
+          "type": "INT",
+          "links": []
+        }
+      ],
+      "title": "2 · Source Photo Folder (3-6 Angles)",
+      "properties": {
+        "Node name for S&R": "MiniMaxH3RefModFolderLoader"
+      },
+      "widgets_values": [
+        "",
+        12,
+        240,
+        1024
+      ],
+      "color": "#1e3a5f",
+      "bgcolor": "#0f172a"
+    },
+    {
+      "id": 5,
+      "type": "MiniMaxH3RefModExtract",
+      "pos": [
+        930,
+        80
+      ],
+      "size": [
+        430,
+        560
+      ],
+      "flags": {},
+      "order": 4,
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "refs_bundle",
+          "type": "H3_REF_LIST",
+          "link": 2
+        },
+        {
+          "name": "mask",
+          "type": "MASK",
+          "link": null
+        },
+        {
+          "name": "vae",
+          "type": "VAE",
+          "link": 1
+        }
+      ],
+      "outputs": [
+        {
+          "name": "mods",
+          "type": "H3_REF_MODS",
+          "links": [
+            3
+          ]
+        }
+      ],
+      "title": "3 · Extract H3 RefMod (Saves to models/refmods/)",
+      "properties": {
+        "Node name for S&R": "MiniMaxH3RefModExtract"
+      },
+      "widgets_values": [
+        "example_subject",
+        "Full Reference",
+        "identity",
+        0.0,
+        704,
+        16,
+        16,
+        16,
+        0,
+        false,
+        false,
+        1,
+        0,
+        "",
+        true,
+        "example_subject",
+        "",
+        "example_subject"
+      ],
+      "color": "#312e81",
+      "bgcolor": "#0f172a"
+    },
+    {
+      "id": 6,
+      "type": "MiniMaxH3RefModInspect",
+      "pos": [
+        1395,
+        80
+      ],
+      "size": [
+        360,
+        185
+      ],
+      "flags": {},
+      "order": 5,
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "mods",
+          "type": "H3_REF_MODS",
+          "link": 3
+        },
+        {
+          "name": "vae",
+          "type": "VAE",
+          "link": 4
+        }
+      ],
+      "outputs": [
+        {
+          "name": "details",
+          "type": "STRING",
+          "links": []
+        },
+        {
+          "name": "image_preview",
+          "type": "IMAGE",
+          "links": [
+            5
+          ]
+        },
+        {
+          "name": "audio_preview",
+          "type": "AUDIO",
+          "links": []
+        }
+      ],
+      "title": "4 · Sanity Check Decode",
+      "properties": {
+        "Node name for S&R": "MiniMaxH3RefModInspect"
+      },
+      "widgets_values": [
+        0,
+        "stored",
+        0.5,
+        "first_frame"
+      ],
+      "color": "#14532d",
+      "bgcolor": "#052e16"
+    },
+    {
+      "id": 7,
+      "type": "PreviewImage",
+      "pos": [
+        1395,
+        295
+      ],
+      "size": [
+        360,
+        345
+      ],
+      "flags": {},
+      "order": 6,
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "images",
+          "type": "IMAGE",
+          "link": 5
+        }
+      ],
+      "outputs": [],
+      "title": "Saved RefMod Frame 1 Preview",
+      "properties": {
+        "Node name for S&R": "PreviewImage"
+      },
+      "color": "#14532d",
+      "bgcolor": "#052e16"
+    }
+  ],
+  "links": [
+    [
+      1,
+      3,
+      0,
+      5,
+      2,
+      "VAE"
+    ],
+    [
+      2,
+      4,
+      0,
+      5,
+      0,
+      "H3_REF_LIST"
+    ],
+    [
+      3,
+      5,
+      0,
+      6,
+      0,
+      "H3_REF_MODS"
+    ],
+    [
+      4,
+      3,
+      0,
+      6,
+      1,
+      "VAE"
+    ],
+    [
+      5,
+      6,
+      1,
+      7,
+      0,
+      "IMAGE"
+    ]
+  ],
+  "groups": [
+    {
+      "id": 1,
+      "title": "1 · Guide & Model Links",
+      "bounding": [
+        24,
+        34,
+        452,
+        856
+      ],
+      "color": "#1e293b"
+    },
+    {
+      "id": 2,
+      "title": "2 · Video VAE (FP16) & Source Folder",
+      "bounding": [
+        480,
+        34,
+        430,
+        355
+      ],
+      "color": "#1e3a5f"
+    },
+    {
+      "id": 3,
+      "title": "3 · Extract H3 RefMod (.safetensors)",
+      "bounding": [
+        915,
+        34,
+        460,
+        625
+      ],
+      "color": "#312e81"
+    },
+    {
+      "id": 4,
+      "title": "4 · Sanity Check Preview",
+      "bounding": [
+        1380,
+        34,
+        390,
+        625
+      ],
+      "color": "#14532d"
+    }
+  ],
+  "config": {},
+  "extra": {
+    "ds": {
+      "scale": 0.72,
+      "offset": [
+        20,
+        20
+      ]
+    },
+    "crafty_version": "3.1.0"
+  },
+  "version": 0.4
+}

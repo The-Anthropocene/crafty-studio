@@ -1,0 +1,60 @@
+"""Native ComfyUI custom nodes for Crafty LLM Showrunner."""
+
+from .continuity_node import CraftyContinuityVault
+from .director_node import CraftyShowrunnerDirector
+from .hires_regen import CraftyHiResRegen
+from .live_preview_node import CraftyLivePreview
+from .lora_stacker import CraftyLoraStacker
+from .ref_normalizer import CraftyRefNormalizer
+from .refine_nodes import CraftyMediaLoader, CraftyRefineDesk
+from .sampler_engine import CraftyH3SamplerEngine
+from .seed_node import CraftySeedControl
+from .text_encoder_node import CraftyTextEncoderLoader
+from .video_combine import CraftyVideoCombine
+
+NODE_CLASS_MAPPINGS = {
+    "CraftyShowrunnerDirector": CraftyShowrunnerDirector,
+    "CraftyH3SamplerEngine": CraftyH3SamplerEngine,
+    "CraftyLivePreview": CraftyLivePreview,
+    "CraftyContinuityVault": CraftyContinuityVault,
+    "CraftyHiResRegen": CraftyHiResRegen,
+    "CraftyLoraStacker": CraftyLoraStacker,
+    "CraftyTextEncoderLoader": CraftyTextEncoderLoader,
+    "CraftyVideoCombine": CraftyVideoCombine,
+    "CraftySeedControl": CraftySeedControl,
+    "CraftyMediaLoader": CraftyMediaLoader,
+    "CraftyRefineDesk": CraftyRefineDesk,
+    "CraftyRefNormalizer": CraftyRefNormalizer,
+}
+
+NODE_DISPLAY_NAME_MAPPINGS = {
+    "CraftyShowrunnerDirector": "Crafty Showrunner Director",
+    "CraftyH3SamplerEngine": "Crafty H3 Sampler Engine",
+    "CraftyLivePreview": "Crafty Live Preview (TAEH3)",
+    "CraftyContinuityVault": "Crafty Continuity Vault",
+    "CraftyHiResRegen": "Crafty Hi-Res Regen (Optional)",
+    "CraftyLoraStacker": "Crafty LoRA Stacker",
+    "CraftyTextEncoderLoader": "Crafty Text Encoder (+ Plato's Key)",
+    "CraftyVideoCombine": "Crafty Video Combine (10-bit NVENC)",
+    "CraftySeedControl": "Crafty Seed Control",
+    "CraftyMediaLoader": "Crafty Media Loader (10-bit / Vault)",
+    "CraftyRefineDesk": "Crafty Refine Desk (Repair · Stabilise · Enhance · Finish)",
+    "CraftyRefNormalizer": "Crafty Ref Normalizer (Zero-Crop H3 Budget)",
+}
+
+__all__ = [
+    "CraftyShowrunnerDirector",
+    "CraftyH3SamplerEngine",
+    "CraftyLivePreview",
+    "CraftyContinuityVault",
+    "CraftyHiResRegen",
+    "CraftyLoraStacker",
+    "CraftyTextEncoderLoader",
+    "CraftyVideoCombine",
+    "CraftySeedControl",
+    "CraftyMediaLoader",
+    "CraftyRefineDesk",
+    "CraftyRefNormalizer",
+    "NODE_CLASS_MAPPINGS",
+    "NODE_DISPLAY_NAME_MAPPINGS",
+]

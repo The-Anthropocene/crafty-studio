@@ -1,0 +1,79 @@
+"""Optional standalone aiohttp runner for Crafty LLM Showrunner on http://127.0.0.1:8199.
+
+Serves the exact same /crafty_showrunner/* REST API routes and web/ UI outside of ComfyUI
+(connecting to a running ComfyUI instance at config['comfy_url']).
+"""
+
+from __future__ import annotations
+
+import os
+import sys
+from pathlib import Path
+
+from aiohttp import web
+
+# Ensure package imports work when launched directly as `python standalone.py`
+_HERE = Path(__file__).resolve().parent
+if str(_HERE.parent) not in sys.path:
+    sys.path.insert(0, str(_HERE.parent))
+
+# Support both package name `crafty_llm_showrunner` and hyphenated folder `crafty-llm-showrunner`
+import importlib.util
+
+
+def _load_server_routes():
+    try:
+        from . import server_routes  # type: ignore
+        return server_routes
+    except ImportError:
+        pass
+    pkg_name = "crafty_llm_showrunner"
+    if pkg_name not in sys.modules:
+        spec = importlib.util.spec_from_file_location(
+            pkg_name,
+            str(_HERE / "__init__.py"),
+            submodule_search_locations=[str(_HERE)],
+        )
+        assert spec is not None and spec.loader is not None
+        mod = importlib.util.module_from_spec(spec)
+        sys.modules[pkg_name] = mod
+        spec.loader.exec_module(mod)
+    return importlib.import_module(f"{pkg_name}.server_routes")
+
+
+def create_standalone_app() -> web.Application:
+    sr = _load_server_routes()
+    app = web.Application(client_max_size=512 * 1024 * 1024)
+    sr.register_routes(app)
+
+    web_dir = _HERE / "web"
+    studio_file = web_dir / "studio.html"
+    index_file = web_dir / "index.html"
+
+    async def _handle_root(_request: web.Request) -> web.Response:
+        if studio_file.is_file():
+            return web.FileResponse(studio_file, headers={"Cache-Control": "no-cache"})
+        if index_file.is_file():
+            return web.FileResponse(index_file, headers={"Cache-Control": "no-cache"})
+        return web.json_response({
+            "service": "Crafty LLM Showrunner (Standalone)",
+            "api_prefix": "/crafty_showrunner",
+            "ui_url": "/crafty_showrunner/ui",
+            "status": "ok",
+        })
+
+    app.router.add_get("/", _handle_root)
+    if web_dir.is_dir():
+        app.router.add_static("/web", web_dir, show_index=False)
+    return app
+
+
+def main() -> None:
+    host = os.environ.get("CRAFTY_SHOWRUNNER_HOST", "127.0.0.1")
+    port = int(os.environ.get("CRAFTY_SHOWRUNNER_PORT", "8199"))
+    print(f"[CraftyLLMShowrunner] Starting standalone server on http://{host}:{port}")
+    web.run_app(create_standalone_app(), host=host, port=port)
+
+
+if __name__ == "__main__":
+    main()

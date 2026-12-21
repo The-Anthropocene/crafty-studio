@@ -1,6 +1,6 @@
 MIT License
 
-Copyright (c) 2026 Atlas ADE
+Copyright (c) 2026 Crafty Suite Contributors
 
 Permission is hereby granted, free of charge, to any person obtaining a copy
 of this software and associated documentation files (the "Software"), to deal
@@ -19,3 +19,9 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
+
+---
+
+Third-party MIT components included with attribution:
+- Flat Field split-view tuner & float32 kernels: see docs/FLAT_FIELD_LICENSE.txt
+- MiniMax H3 learned latent upscaler: see docs/H3_LATENT_UPSCALER_LICENSE.txt

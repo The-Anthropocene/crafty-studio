@@ -1,0 +1,1001 @@
+{
+  "id": "f213c0b6-9d9e-41cd-bcda-a0c7ede591dd",
+  "revision": 0,
+  "last_node_id": 12,
+  "last_link_id": 19,
+  "nodes": [
+    {
+      "id": 1,
+      "type": "MarkdownNote",
+      "pos": [
+        -15.872101461775856,
+        61.59631623457426
+      ],
+      "size": [
+        478.9057144609511,
+        520.7112069796848
+      ],
+      "mode": 0,
+      "inputs": [],
+      "outputs": [],
+      "title": "🎛️ Start Here · Crafty Dial Guide",
+      "properties": {},
+      "widgets_values": [
+        "# 🎬 Crafty H3 Video — Pure Crafty v3.1\n\n> **Self-Contained Pure-Crafty Stack · Minimal Dependencies · Built for 12 GB & 16 GB GPUs**\n> Everything flows cleanly left-to-right with zero hidden subgraphs: **Notes → Model, VAE, TE (+PK), LoRAs & Seed → Showrunner Director → Engine & Live Preview → Save Video**.\n> *Tip: Hover over any dial, toggle, or button anywhere on the canvas for instant quick-tips!*\n\n### 🎛️ Recommended Recipes & What Each Dial Does\n- **TriPRISM / LightX2V Turbo-Fusion (Default):** `Steps = 8` · `Sampler = euler` · `Scheduler = simple` · `Video Shift = 12` · `Audio Shift = 3` · `✨ Pure Clean Finish = OFF` *(turn ON with 2 steps only on Euler/Simple when using heavy LoRAs)*\n- **SenseNova / Fast LCM Turbo:** `Steps = 4–6` · `Sampler = lcm` · `Scheduler = beta57` · `Video Shift = 5` *(Pure Clean Finish auto-skips on stochastic `lcm`)*\n- **⚡ Text Encoder (+ Plato's Key):** Keep `Plato's Key = ON` + `Vision Key = ON` for Qwen3.5-9B. Pick stock `Qwen3-VL-32B`? Flip `Plato's Key = OFF` (auto-skips if you forget!).\n- **🎬 Showrunner Director:** Set `Mode`, `Dur`, `FPS` (wired straight into Save Video), `Canvas 32× Snap`, `Cast & Refs`, `RefMods`, and `Continuity Vault` (`Save Take: ON/OFF` lives right in the Continuity bar!).\n- **⚡ Spark-Attn (`Pass 1 Only` default / `Both Passes` / `Pass 2 Only` / `Off`):** Uses `exact_kv_and_rows` sink conditioning so prompt text & audio stay 100% dense while video + heavy refs run sparse.\n- **🔍 Hi-Res Regen (`OFF` by default, `0.000s` bypass):** True **Open-H3-Regenerate-2K** unshifted 2-step Euler pass (`Target = Original / 1080p / 2K`). For `1080p` / `2K`, auto-loads the learned **H3 2D/3D Conv Latent Upscaler** (`models/latent_upscale_models/`) for razor-sharp, ringing-free upscaling.\n- **🛠️ Advanced · Attention & Chunking (collapsible drawer inside Engine):** Tweak `ComfyKitchen INT8 / PyTorch`, `HeadGroupQKV (Auto / Manual / Off)`, `Head Groups`, `Chunk Tokens`, and `Context Windows`.\n- **💾 Video Codec (`AV1` vs `H.265`):** On RTX 40/50-series, **AV1 (10-bit NVENC)** gives ~25% smaller files & cleaner dark gradients than H.265 at `QP = 10` with exact `0.0 ms` audio/video mux.\n- **Showrunner Studio (Left Sidebar `🎬`):** Native inside ComfyUI — multi-take Vision-LLM planning (on-demand `llama-server` / Unsloth / Ollama), First/Mid/Last Vision QC auto-reroll, and winner stitching.\n"
+      ],
+      "color": "#223",
+      "bgcolor": "#182032",
+      "shape": 1
+    },
+    {
+      "id": 2,
+      "type": "MarkdownNote",
+      "pos": [
+        -15.872101461775856,
+        612.307523214259
+      ],
+      "size": [
+        478.9057144609511,
+        515.233138762064
+      ],
+      "mode": 0,
+      "inputs": [],
+      "outputs": [],
+      "title": "📦 Note: Model Links",
+      "properties": {},
+      "widgets_values": [
+        "# 📦 Model Links & Folders\n**Creator Spotlight:** [Olivia Rossi on HF](https://huggingface.co/OliviaRossi) — top MiniMax H3 merges for motion, skin & ref fidelity.\n\n- **diffusion_models:** [TriPRISM TurboFusion w6a8](https://huggingface.co/OliviaRossi/Minimax-H3-Sulphur3-10Erosmax-SingularityV2-TriPrism-TurboFusion/resolve/main/Sulphur3_10ErosMax_SingularityV2_TriPRISM_TurboFusion_realism_pruned_w6a8_g32.safetensors) (`14.97 GB`)\n- **text_encoders:** [Qwen3.5-9B Heretic INT8](https://huggingface.co/mdevoz/qwen3.5_9b_ultra_uncensored_heretic_int8_convrot/resolve/main/qwen3.5_9b_ultra_uncensored_heretic_int8_convrot.safetensors) (`9.08 GB`)\n- **clip_projections:** [Plato's Key Vision 9B→32B](https://huggingface.co/Alissonerdx/TE-PK-Minimax-H3/resolve/main/qwen3.5/minimax_h3_32b_pk_lora_vision_qwen3.5_9b.safetensors) (`606.4 MB`)\n- **vae:** [Sol Video VAE INT8](https://huggingface.co/Comfy-Org/MiniMax-H3/resolve/main/vae/minimax_h3_sol_vae_int8_convrot.safetensors) (`1.85 GB`) · [Audio VAE FP32](https://huggingface.co/Comfy-Org/MiniMax-H3/resolve/main/vae/minimax_h3_audio_vae_fp32.safetensors) (`577.2 MB`)\n- **vae_approx:** [taeh3.safetensors](https://huggingface.co/Alissonerdx/Minimax-H3-ComfyUI/resolve/main/vae_approx/taeh3.safetensors) (`21.7 MB` — live video preview)\n- **loras (optional Regen):** [open_h3_regenerate_2k_native_svd_e0999_comfyui.safetensors](https://huggingface.co/darksidewalker/MiniMaxH3/blob/main/lora/open_h3_regenerate_2k_native_svd_e0999_comfyui.safetensors) (`2.35 GB` · *gated HF click*)\n- **latent_upscale_models (recommended for 1080p/2K Regen):** [minimax_h3_latent_upscaler_2d_conv_v1_bf16.safetensors](https://huggingface.co/LBH-123-AI/Minimax_h3_latent_Upscaler/resolve/main/minimax_h3_latent_upscaler_2d_conv_v1/minimax_h3_latent_upscaler_2d_conv_v1_bf16.safetensors) (`364 MB` · learned H3 latent upscaler)\n\n### 📁 Folder Tree (`ComfyUI/models/`)\n```text\ndiffusion_models/       Sulphur3_..._TriPRISM_TurboFusion_..._w6a8_g32.safetensors\ntext_encoders/          qwen3.5_9b_ultra_uncensored_heretic_int8_convrot.safetensors\nclip_projections/       minimax_h3_32b_pk_lora_vision_qwen3.5_9b.safetensors\nvae/                    minimax_h3_sol_vae_int8_convrot.safetensors\n                        minimax_h3_audio_vae_fp32.safetensors\nvae_approx/             taeh3.safetensors\nloras/                  open_h3_regenerate_2k_native_svd_e0999_comfyui.safetensors\nlatent_upscale_models/  minimax_h3_latent_upscaler_2d_conv_v1_bf16.safetensors\n```\n\n### 🧩 Custom Nodes (Ultra-Lean)\n1. `crafty-studio` *(this pack — Director, Engine, Live Preview, LoRAs, TE, Seed & Save)*\n2. `ComfyUI-H3-HeadGroupQKV` *(auto VRAM chunking for 12–16 GB GPUs)*\n3. `comfyui-h3-text-encoders` *(only if using Qwen3.5-9B + Plato's Key; skip for stock 32B)*\n4. *(Optional)* `ComfyUI-MiniMaxH3Mod` *(for RefMod `.safetensors` bundles)*\n"
+      ],
+      "color": "#232",
+      "bgcolor": "#192620",
+      "shape": 1
+    },
+    {
+      "id": 3,
+      "type": "UNETLoader",
+      "pos": [
+        461.6566280302971,
+        61.59631623457426
+      ],
+      "size": [
+        397.12107453618927,
+        94.7604337443438
+      ],
+      "mode": 0,
+      "inputs": [],
+      "outputs": [
+        {
+          "name": "MODEL",
+          "type": "MODEL",
+          "links": [
+            1,
+            18
+          ]
+        }
+      ],
+      "title": "🧠 Diffusion Model",
+      "properties": {
+        "Node name for S&R": "UNETLoader",
+        "models": [
+          {
+            "name": "Sulphur3_10ErosMax_SingularityV2_TriPRISM_TurboFusion_realism_pruned_w6a8_g32.safetensors",
+            "url": "https://huggingface.co/OliviaRossi/Minimax-H3-Sulphur3-10Erosmax-SingularityV2-TriPrism-TurboFusion/resolve/main/Sulphur3_10ErosMax_SingularityV2_TriPRISM_TurboFusion_realism_pruned_w6a8_g32.safetensors",
+            "directory": "diffusion_models"
+          }
+        ]
+      },
+      "widgets_values": [
+        "Sulphur3_10ErosMax_SingularityV2_TriPRISM_TurboFusion_realism_pruned_w6a8_g32.safetensors",
+        "default"
+      ],
+      "widgets_values_named": {
+        "unet_name": "Sulphur3_10ErosMax_SingularityV2_TriPRISM_TurboFusion_realism_pruned_w6a8_g32.safetensors",
+        "weight_dtype": "default"
+      },
+      "shape": 1
+    },
+    {
+      "id": 4,
+      "type": "CraftyTextEncoderLoader",
+      "pos": [
+        463.03361299917526,
+        381.2985631271897
+      ],
+      "size": [
+        395.7440895673111,
+        261
+      ],
+      "mode": 0,
+      "inputs": [],
+      "outputs": [
+        {
+          "name": "clip",
+          "type": "CLIP",
+          "links": [
+            2
+          ]
+        },
+        {
+          "name": "status_info",
+          "type": "STRING",
+          "links": []
+        }
+      ],
+      "title": "⚡ Crafty Text Encoder (+ Plato's Key)",
+      "properties": {
+        "Node name for S&R": "CraftyTextEncoderLoader",
+        "models": [
+          {
+            "name": "qwen3.5_9b_ultra_uncensored_heretic_int8_convrot.safetensors",
+            "url": "https://huggingface.co/mdevoz/qwen3.5_9b_ultra_uncensored_heretic_int8_convrot/resolve/main/qwen3.5_9b_ultra_uncensored_heretic_int8_convrot.safetensors",
+            "directory": "text_encoders"
+          },
+          {
+            "name": "minimax_h3_32b_pk_lora_vision_qwen3.5_9b.safetensors",
+            "url": "https://huggingface.co/Alissonerdx/TE-PK-Minimax-H3/resolve/main/qwen3.5/minimax_h3_32b_pk_lora_vision_qwen3.5_9b.safetensors",
+            "directory": "clip_projections"
+          }
+        ]
+      },
+      "widgets_values": [
+        "qwen3.5_9b_ultra_uncensored_heretic_int8_convrot.safetensors",
+        "minimax",
+        true,
+        "minimax_h3_32b_pk_lora_vision_qwen3.5_9b.safetensors",
+        true,
+        1.0,
+        "default"
+      ],
+      "widgets_values_named": {
+        "clip_name": "qwen3.5_9b_ultra_uncensored_heretic_int8_convrot.safetensors",
+        "clip_type": "minimax",
+        "enable_platos_key": true,
+        "platos_key_file": "minimax_h3_32b_pk_lora_vision_qwen3.5_9b.safetensors",
+        "enable_vision_key": true,
+        "key_strength": 1.0,
+        "device": "default"
+      },
+      "shape": 1
+    },
+    {
+      "id": 5,
+      "type": "VAELoader",
+      "pos": [
+        461.8003087391275,
+        186.35674997891806
+      ],
+      "size": [
+        396.9773938273589,
+        66.65738006569723
+      ],
+      "mode": 0,
+      "inputs": [],
+      "outputs": [
+        {
+          "name": "VAE",
+          "type": "VAE",
+          "links": [
+            3,
+            12
+          ]
+        }
+      ],
+      "title": "🎞️ Video VAE",
+      "properties": {
+        "Node name for S&R": "VAELoader",
+        "models": [
+          {
+            "name": "minimax_h3_sol_vae_int8_convrot.safetensors",
+            "url": "https://huggingface.co/Comfy-Org/MiniMax-H3/resolve/main/vae/minimax_h3_sol_vae_int8_convrot.safetensors",
+            "directory": "vae"
+          }
+        ]
+      },
+      "widgets_values": [
+        "minimax_h3_sol_vae_int8_convrot.safetensors"
+      ],
+      "widgets_values_named": {
+        "vae_name": "minimax_h3_sol_vae_int8_convrot.safetensors"
+      },
+      "shape": 1
+    },
+    {
+      "id": 6,
+      "type": "VAELoader",
+      "pos": [
+        462.5336129991753,
+        283.0141300446153
+      ],
+      "size": [
+        396.24408956731094,
+        68.28443308257442
+      ],
+      "mode": 0,
+      "inputs": [],
+      "outputs": [
+        {
+          "name": "VAE",
+          "type": "VAE",
+          "links": [
+            4,
+            13,
+            14
+          ]
+        }
+      ],
+      "title": "🔊 Audio VAE",
+      "properties": {
+        "Node name for S&R": "VAELoader",
+        "models": [
+          {
+            "name": "minimax_h3_audio_vae_fp32.safetensors",
+            "url": "https://huggingface.co/Comfy-Org/MiniMax-H3/resolve/main/vae/minimax_h3_audio_vae_fp32.safetensors",
+            "directory": "vae"
+          }
+        ]
+      },
+      "widgets_values": [
+        "minimax_h3_audio_vae_fp32.safetensors"
+      ],
+      "widgets_values_named": {
+        "vae_name": "minimax_h3_audio_vae_fp32.safetensors"
+      },
+      "shape": 1
+    },
+    {
+      "id": 7,
+      "type": "CraftyLoraStacker",
+      "pos": [
+        463.03361299917526,
+        672.2985631271897
+      ],
+      "size": [
+        395.74408956731116,
+        328
+      ],
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "model",
+          "type": "MODEL",
+          "link": 1
+        },
+        {
+          "name": "clip",
+          "type": "CLIP",
+          "link": 2,
+          "shape": 7
+        }
+      ],
+      "outputs": [
+        {
+          "name": "model",
+          "type": "MODEL",
+          "links": [
+            5
+          ]
+        },
+        {
+          "name": "clip",
+          "type": "CLIP",
+          "links": [
+            6
+          ]
+        }
+      ],
+      "title": "🧩 Crafty LoRA Stacker (6 Slots)",
+      "properties": {
+        "Node name for S&R": "CraftyLoraStacker"
+      },
+      "widgets_values": [
+        "None",
+        1.0,
+        true,
+        "None",
+        1.0,
+        true,
+        "None",
+        1.0,
+        true,
+        "None",
+        1.0,
+        true,
+        "None",
+        1.0,
+        true,
+        "None",
+        1.0,
+        true
+      ],
+      "widgets_values_named": {
+        "lora_1": "None",
+        "strength_1": 1.0,
+        "enabled_1": true,
+        "lora_2": "None",
+        "strength_2": 1.0,
+        "enabled_2": true,
+        "lora_3": "None",
+        "strength_3": 1.0,
+        "enabled_3": true,
+        "lora_4": "None",
+        "strength_4": 1.0,
+        "enabled_4": true,
+        "lora_5": "None",
+        "strength_5": 1.0,
+        "enabled_5": true,
+        "lora_6": "None",
+        "strength_6": 1.0,
+        "enabled_6": true
+      },
+      "shape": 1
+    },
+    {
+      "id": 8,
+      "type": "CraftySeedControl",
+      "pos": [
+        461.94398944795796,
+        1030.2985631271897
+      ],
+      "size": [
+        397.3337131185282,
+        97.24209884913307
+      ],
+      "mode": 0,
+      "inputs": [],
+      "outputs": [
+        {
+          "name": "seed",
+          "type": "INT",
+          "links": [
+            11
+          ]
+        }
+      ],
+      "title": "🎲 Crafty Seed Control",
+      "properties": {
+        "Node name for S&R": "CraftySeedControl"
+      },
+      "widgets_values": [
+        42,
+        "randomize",
+        "randomize"
+      ],
+      "widgets_values_named": {
+        "seed": 42,
+        "mode": "randomize"
+      },
+      "shape": 1
+    },
+    {
+      "id": 9,
+      "type": "CraftyShowrunnerDirector",
+      "pos": [
+        857.7777025664864,
+        61.596316234573806
+      ],
+      "size": [
+        629.0204328456784,
+        1065.9443457417487
+      ],
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "clip",
+          "type": "CLIP",
+          "link": 6
+        },
+        {
+          "name": "vae",
+          "type": "VAE",
+          "link": 3
+        },
+        {
+          "name": "audio_vae",
+          "type": "VAE",
+          "link": 4,
+          "shape": 7
+        },
+        {
+          "name": "first_frame",
+          "type": "IMAGE",
+          "link": null,
+          "shape": 7
+        },
+        {
+          "name": "last_frame",
+          "type": "IMAGE",
+          "link": null,
+          "shape": 7
+        }
+      ],
+      "outputs": [
+        {
+          "name": "positive",
+          "type": "CONDITIONING",
+          "links": [
+            8
+          ]
+        },
+        {
+          "name": "latent",
+          "type": "LATENT",
+          "links": [
+            9
+          ]
+        },
+        {
+          "name": "continuity_ctx",
+          "type": "CRAFTY_CONTINUITY_CTX",
+          "links": [
+            10,
+            17
+          ]
+        },
+        {
+          "name": "token_report",
+          "type": "STRING",
+          "links": []
+        },
+        {
+          "name": "fps",
+          "type": "FLOAT",
+          "links": [
+            19
+          ]
+        }
+      ],
+      "title": "🎬 Crafty Showrunner Director",
+      "properties": {
+        "Node name for S&R": "CraftyShowrunnerDirector"
+      },
+      "widgets_values": [
+        "minimax_h3",
+        "T2VA",
+        1376,
+        768,
+        6.0,
+        24.0,
+        "match",
+        "Cinematic golden-hour 35mm tracking shot of a lone traveler walking along a misty coastal cliffside, warm directional sunlight cutting through low sea fog, gentle wind rustling their dark wool coat, crisp natural skin and fabric texture, ambient ocean waves and soft footsteps on damp gravel.",
+        "{}"
+      ],
+      "widgets_values_named": {
+        "model_adapter": "minimax_h3",
+        "mode": "T2VA",
+        "width": 1376,
+        "height": 768,
+        "duration": 6.0,
+        "fps": 24.0,
+        "ref_image_size": "match",
+        "prompt": "Cinematic golden-hour 35mm tracking shot of a lone traveler walking along a misty coastal cliffside, warm directional sunlight cutting through low sea fog, gentle wind rustling their dark wool coat, crisp natural skin and fabric texture, ambient ocean waves and soft footsteps on damp gravel.",
+        "state_json": "{}"
+      },
+      "color": "#1e3a5f",
+      "bgcolor": "#111c2d",
+      "shape": 1
+    },
+    {
+      "id": 10,
+      "type": "CraftyLivePreview",
+      "pos": [
+        1486.7981354121648,
+        594.5963162345738
+      ],
+      "size": [
+        472.7239122346282,
+        532.9443457417483
+      ],
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "model",
+          "type": "MODEL",
+          "link": 5
+        },
+        {
+          "name": "audio_vae",
+          "type": "VAE",
+          "link": 14,
+          "shape": 7
+        }
+      ],
+      "outputs": [
+        {
+          "name": "model",
+          "type": "MODEL",
+          "links": [
+            7
+          ]
+        }
+      ],
+      "title": "👁️ Crafty Live Preview",
+      "properties": {
+        "Node name for S&R": "CraftyLivePreview",
+        "models": [
+          {
+            "name": "taeh3.safetensors",
+            "url": "https://huggingface.co/Alissonerdx/Minimax-H3-ComfyUI/resolve/main/vae_approx/taeh3.safetensors",
+            "directory": "vae_approx"
+          }
+        ]
+      },
+      "widgets_values": [
+        "taeh3.safetensors",
+        1024,
+        445,
+        24,
+        80,
+        true
+      ],
+      "widgets_values_named": {
+        "tiny_vae": "taeh3.safetensors",
+        "max_resolution": 1024,
+        "preview_frames": 445,
+        "preview_fps": 24,
+        "jpeg_quality": 80,
+        "suppress_default_preview": true
+      },
+      "color": "#1b2a44",
+      "bgcolor": "#101827",
+      "shape": 1
+    },
+    {
+      "id": 11,
+      "type": "CraftyH3SamplerEngine",
+      "pos": [
+        1486.7981354121648,
+        61.596316234573806
+      ],
+      "size": [
+        472.7239122346282,
+        500.0
+      ],
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "model",
+          "type": "MODEL",
+          "link": 7
+        },
+        {
+          "name": "positive",
+          "type": "CONDITIONING",
+          "link": 8
+        },
+        {
+          "name": "latent",
+          "type": "LATENT",
+          "link": 9
+        },
+        {
+          "name": "video_vae",
+          "type": "VAE",
+          "link": 12
+        },
+        {
+          "name": "audio_vae",
+          "type": "VAE",
+          "link": 13
+        },
+        {
+          "name": "seed",
+          "type": "INT",
+          "link": 11
+        },
+        {
+          "name": "clean_model",
+          "type": "MODEL",
+          "link": 18,
+          "shape": 7
+        },
+        {
+          "name": "continuity_ctx",
+          "type": "CRAFTY_CONTINUITY_CTX",
+          "link": 10,
+          "shape": 7
+        }
+      ],
+      "outputs": [
+        {
+          "name": "images",
+          "type": "IMAGE",
+          "links": [
+            15
+          ]
+        },
+        {
+          "name": "audio",
+          "type": "AUDIO",
+          "links": [
+            16
+          ]
+        },
+        {
+          "name": "clip_id",
+          "type": "STRING",
+          "links": []
+        }
+      ],
+      "title": "⚙️ Crafty H3 Engine",
+      "properties": {
+        "Node name for S&R": "CraftyH3SamplerEngine",
+        "models": [
+          {
+            "name": "open_h3_regenerate_2k_native_svd_e0999_comfyui.safetensors",
+            "url": "https://huggingface.co/darksidewalker/MiniMaxH3/resolve/main/lora/open_h3_regenerate_2k_native_svd_e0999_comfyui.safetensors",
+            "directory": "loras"
+          },
+          {
+            "name": "minimax_h3_latent_upscaler_2d_conv_v1_bf16.safetensors",
+            "url": "https://huggingface.co/LBH-123-AI/Minimax_h3_latent_Upscaler/resolve/main/minimax_h3_latent_upscaler_2d_conv_v1/minimax_h3_latent_upscaler_2d_conv_v1_bf16.safetensors",
+            "directory": "latent_upscale_models"
+          }
+        ]
+      },
+      "widgets_values": [
+        8,
+        "euler",
+        "simple",
+        1.0,
+        12.0,
+        3.0,
+        "Pass 1 Only",
+        25.0,
+        0.2,
+        false,
+        2,
+        false,
+        "Original",
+        true,
+        "open_h3_regenerate_2k_native_svd_e0999_comfyui.safetensors",
+        0.5,
+        0.55,
+        0.42,
+        "comfy kitchen attention",
+        "auto",
+        7,
+        "release early",
+        true,
+        4096,
+        "chunked norm (bit-exact)",
+        "Off",
+        124,
+        39
+      ],
+      "widgets_values_named": {
+        "steps": 8,
+        "sampler_name": "euler",
+        "scheduler": "simple",
+        "denoise": 1.0,
+        "video_shift": 12.0,
+        "audio_shift": 3.0,
+        "spark_mode": "Pass 1 Only",
+        "spark_keep_percent": 25.0,
+        "spark_start_percent": 0.2,
+        "pure_clean_finish": false,
+        "pure_finish_steps": 2,
+        "enable_hires_regen": false,
+        "regen_target": "Original",
+        "regen_clean_finish": true,
+        "regen_refiner_lora": "open_h3_regenerate_2k_native_svd_e0999_comfyui.safetensors",
+        "regen_lora_strength": 0.5,
+        "regen_refine_start": 0.55,
+        "regen_refine_strength": 0.42,
+        "attention_backend": "comfy kitchen attention",
+        "headgroup_tuning": "auto",
+        "head_groups": 7,
+        "block_input": "release early",
+        "chunk_feed_forward": true,
+        "chunk_tokens": 4096,
+        "final_layer": "chunked norm (bit-exact)",
+        "context_windows": "Off",
+        "context_length": 124,
+        "context_overlap": 39
+      },
+      "color": "#2a233d",
+      "bgcolor": "#1a1628",
+      "shape": 1
+    },
+    {
+      "id": 12,
+      "type": "CraftyVideoCombine",
+      "pos": [
+        1959.522047646793,
+        61.596316234573806
+      ],
+      "size": [
+        373.3032470150165,
+        1065.944345741749
+      ],
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "images",
+          "type": "IMAGE",
+          "link": 15
+        },
+        {
+          "name": "audio",
+          "type": "AUDIO",
+          "link": 16,
+          "shape": 7
+        },
+        {
+          "name": "continuity_ctx",
+          "type": "CRAFTY_CONTINUITY_CTX",
+          "link": 17,
+          "shape": 7
+        },
+        {
+          "name": "frame_rate",
+          "type": "FLOAT",
+          "widget": {
+            "name": "frame_rate"
+          },
+          "link": 19
+        }
+      ],
+      "outputs": [
+        {
+          "name": "filename",
+          "type": "STRING",
+          "links": []
+        }
+      ],
+      "title": "💾 Save Video (10-bit NVENC)",
+      "properties": {
+        "Node name for S&R": "CraftyVideoCombine"
+      },
+      "widgets_values": [
+        24.0,
+        "H.265 (HEVC 10-bit NVENC)",
+        10,
+        "Crafty/Showrunner/video",
+        true,
+        true,
+        0,
+        false
+      ],
+      "widgets_values_named": {
+        "frame_rate": 24.0,
+        "codec": "H.265 (HEVC 10-bit NVENC)",
+        "quality": 10,
+        "filename_prefix": "Crafty/Showrunner/video",
+        "save_first_frame": true,
+        "save_last_frame": true,
+        "trim_leading_frames": 0,
+        "unload_after_save": false
+      },
+      "color": "#163b2d",
+      "bgcolor": "#0f241c",
+      "shape": 1
+    }
+  ],
+  "links": [
+    [
+      1,
+      3,
+      0,
+      7,
+      0,
+      "MODEL"
+    ],
+    [
+      2,
+      4,
+      0,
+      7,
+      1,
+      "CLIP"
+    ],
+    [
+      3,
+      5,
+      0,
+      9,
+      1,
+      "VAE"
+    ],
+    [
+      4,
+      6,
+      0,
+      9,
+      2,
+      "VAE"
+    ],
+    [
+      5,
+      7,
+      0,
+      10,
+      0,
+      "MODEL"
+    ],
+    [
+      6,
+      7,
+      1,
+      9,
+      0,
+      "CLIP"
+    ],
+    [
+      7,
+      10,
+      0,
+      11,
+      0,
+      "MODEL"
+    ],
+    [
+      8,
+      9,
+      0,
+      11,
+      1,
+      "CONDITIONING"
+    ],
+    [
+      9,
+      9,
+      1,
+      11,
+      2,
+      "LATENT"
+    ],
+    [
+      10,
+      9,
+      2,
+      11,
+      7,
+      "CRAFTY_CONTINUITY_CTX"
+    ],
+    [
+      11,
+      8,
+      0,
+      11,
+      5,
+      "INT"
+    ],
+    [
+      12,
+      5,
+      0,
+      11,
+      3,
+      "VAE"
+    ],
+    [
+      13,
+      6,
+      0,
+      11,
+      4,
+      "VAE"
+    ],
+    [
+      14,
+      6,
+      0,
+      10,
+      1,
+      "VAE"
+    ],
+    [
+      15,
+      11,
+      0,
+      12,
+      0,
+      "IMAGE"
+    ],
+    [
+      16,
+      11,
+      1,
+      12,
+      1,
+      "AUDIO"
+    ],
+    [
+      17,
+      9,
+      2,
+      12,
+      2,
+      "CRAFTY_CONTINUITY_CTX"
+    ],
+    [
+      18,
+      3,
+      0,
+      11,
+      6,
+      "MODEL"
+    ],
+    [
+      19,
+      9,
+      4,
+      12,
+      3,
+      "FLOAT"
+    ]
+  ],
+  "groups": [
+    {
+      "id": 1,
+      "title": "1 · 📖 Notes & Model Links",
+      "bounding": [
+        -17.289350261775894,
+        1.151365322564061,
+        477.945978292073,
+        1126.3892966537587
+      ],
+      "color": "#3f5166",
+      "flags": {}
+    },
+    {
+      "id": 2,
+      "title": "2 · 🎛️ Model, VAE, TE (PK), LoRAs, Seed",
+      "bounding": [
+        460.6566280302971,
+        1.151365322564061,
+        397.24408956731094,
+        1126.3892966537587
+      ],
+      "color": "#4f4673",
+      "flags": {}
+    },
+    {
+      "id": 3,
+      "title": "3 · 🎬 Showrunner Director",
+      "bounding": [
+        858.7777025664864,
+        1.151365322564061,
+        628.0204328456784,
+        1126.3892966537583
+      ],
+      "color": "#2b6cb0",
+      "flags": {}
+    },
+    {
+      "id": 4,
+      "title": "4 · ⚙️ Engine Dials & 👁️ Live Preview",
+      "bounding": [
+        1487.7981354121648,
+        1.151365322564061,
+        471.7239122346282,
+        1126.389296653758
+      ],
+      "color": "#553c9a",
+      "flags": {}
+    },
+    {
+      "id": 5,
+      "title": "5 · 💾 Save Video (10-bit NVENC)",
+      "bounding": [
+        1960.4127366791254,
+        1.151365322564061,
+        372.41255798268435,
+        1126.3892966537587
+      ],
+      "color": "#2f855a",
+      "flags": {}
+    }
+  ],
+  "config": {},
+  "extra": {
+    "ds": {
+      "scale": 1.9784466890013714,
+      "offset": [
+        -1526.2668151830449,
+        -594.3710022869685
+      ]
+    }
+  },
+  "version": 0.4
+}

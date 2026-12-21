@@ -1,4 +1,4 @@
-name: Publish to Comfy registry
+﻿name: Publish to Comfy registry
 on:
   workflow_dispatch:
   push:
@@ -14,6 +14,12 @@ jobs:
     steps:
       - name: Check out code
         uses: actions/checkout@v7
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Run zero-leak privacy & sterility release audit
+        run: python scripts/release_audit.py --strict-registry
       - name: Publish Custom Node
         uses: Comfy-Org/publish-node-action@main
         with:

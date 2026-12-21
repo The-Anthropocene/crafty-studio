@@ -1,0 +1,21 @@
+[project]
+name = "crafty-studio"
+description = "Self-contained ComfyUI suite for MiniMax H3 video directing, lossless AV continuity, live TAEH3 previews, Open-H3-Regenerate-2K, float32 10-bit Refine Desk, Vision-LLM Showrunner Studio, and 10-bit NVENC/VideoToolbox export."
+version = "3.4.3"
+license = { file = "LICENSE" }
+requires-python = ">=3.10"
+dependencies = [
+    "aiohttp",
+    "numpy",
+    "pillow",
+    "safetensors",
+]
+
+[project.urls]
+Repository = "https://github.com/The-Anthropocene/crafty-studio"
+Documentation = "https://github.com/The-Anthropocene/crafty-studio/blob/main/docs/ARCHITECTURE.md"
+
+[tool.comfy]
+PublisherId = "the-anthropocene"
+DisplayName = "Crafty Studio"
+Icon = ""

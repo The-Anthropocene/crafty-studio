@@ -1,0 +1,792 @@
+{
+  "id": "crafty-video-ref-prep-v3-1",
+  "revision": 0,
+  "last_node_id": 9,
+  "last_link_id": 11,
+  "nodes": [
+    {
+      "id": 1,
+      "type": "MarkdownNote",
+      "pos": [
+        40,
+        80
+      ],
+      "size": [
+        420,
+        460
+      ],
+      "flags": {},
+      "order": 0,
+      "mode": 0,
+      "inputs": [],
+      "outputs": [],
+      "title": "Start Here · Video Ref Prep Guide",
+      "properties": {},
+      "widgets_values": [
+        "# Crafty Video Ref Prep — Pure Crafty v3.1\n\nPrepares raw video clips (or oversized photos) into **lean, H3-token-friendly reference clips** ready to drop straight into **`01 - Crafty H3 Video`** (`REF2VA`).\n\n### Why Prep Video Refs First?\nRaw 1080p/4K clips burn **40,000–90,000+ H3 tokens** on their own (making every step 5× slower!). Trimming to H3's exact causal grid (`56f = 2.3s`) and normalizing to **`0.25 MP` (~640×384, 0% crop, 32px snap)** keeps motion & identity razor-sharp for only **~11k H3 tokens**!\n\n### Left-to-Right Flow (Zero DaSiWa / VHS / Easy-Use)\n1. **Source & Trim (`Crafty Media Loader`)** — Pick any clip from `output/` or `input/`. Defaults to a `2.4s` window @ `24 fps` (adjust `Start (s)` to grab the cleanest motion beat).\n2. **Optional Source Cleanup (`Crafty Refine Desk`)** — All stages OFF (`0.000s` bypass) for clean sources! For compressed/noisy potato footage, flip **RTX Denoise / Deblur (10-bit)** or **Flat-Field** ON.\n3. **Zero-Crop H3 Normalizer (`Crafty Ref Normalizer`)** — Downscales cleanly with **0% crop** to exact 32px multiples (`0.25 MP` Fast or `0.50 MP` HQ) and snaps length + audio cleanly to H3's `17k + 5` grid (`56f`, `73f`, `90f`, `124f`).\n4. **Save Video (`10-bit NVENC`)** — Saves into `ComfyUI/output/Crafty/RefPrep/` with inline preview.\n\n*(Need to cap a giant 4K+ camera photo? Unmute `Ctrl+M` the optional **Image Ref Cap** row at the bottom!)*\n"
+      ],
+      "color": "#1e293b",
+      "bgcolor": "#0f172a"
+    },
+    {
+      "id": 2,
+      "type": "MarkdownNote",
+      "pos": [
+        40,
+        565
+      ],
+      "size": [
+        420,
+        240
+      ],
+      "flags": {},
+      "order": 1,
+      "mode": 0,
+      "inputs": [],
+      "outputs": [],
+      "title": "Dependencies & Notes",
+      "properties": {},
+      "widgets_values": [
+        "## Optional Dependencies\n\n- **Built-in (0 extra installs!):** Trim, 10-bit float32 load, Flat-Field cleanup, Temporal Deflicker, Zero-Crop H3 Normalizer (`0.25 MP / 0.50 MP / 1.0 MP`), and 10-bit NVENC Save Video all work natively inside **`crafty-studio`**.\n- **Optional Potato-Source Restoration:**\n  - **RTX Denoise / Deblur (10-bit):** requires NVIDIA RTX GPU + `comfyui_nvidia_rtx_nodes`.\n  - **RelayVSR 2x:** if you want neural 2x restoration before normalizing, wire optional `UNETLoader` + `VAELoader` into `Crafty Refine Desk`.\n"
+      ],
+      "color": "#14532d",
+      "bgcolor": "#052e16"
+    },
+    {
+      "id": 3,
+      "type": "CraftyMediaLoader",
+      "pos": [
+        495,
+        80
+      ],
+      "size": [
+        420,
+        310
+      ],
+      "flags": {},
+      "order": 2,
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "video_vae",
+          "type": "VAE",
+          "link": null
+        },
+        {
+          "name": "audio_vae",
+          "type": "VAE",
+          "link": null
+        }
+      ],
+      "outputs": [
+        {
+          "name": "images",
+          "type": "IMAGE",
+          "links": [
+            1
+          ]
+        },
+        {
+          "name": "audio",
+          "type": "AUDIO",
+          "links": [
+            2
+          ]
+        },
+        {
+          "name": "fps",
+          "type": "FLOAT",
+          "links": [
+            3
+          ]
+        },
+        {
+          "name": "source_path",
+          "type": "STRING",
+          "links": []
+        },
+        {
+          "name": "info",
+          "type": "STRING",
+          "links": []
+        }
+      ],
+      "title": "1 · Load & Trim Source Clip (24fps)",
+      "properties": {
+        "Node name for S&R": "CraftyMediaLoader"
+      },
+      "widgets_values": [
+        "Video File (.mp4 / .mkv)",
+        "",
+        "default",
+        "",
+        0.0,
+        2.4,
+        24.0
+      ],
+      "widgets_values_named": {
+        "source_mode": "Video File (.mp4 / .mkv)",
+        "video_path": "",
+        "continuity_session": "default",
+        "continuity_clip": "",
+        "start_seconds": 0.0,
+        "duration_seconds": 2.4,
+        "force_fps": 24.0
+      },
+      "color": "#1e3a5f",
+      "bgcolor": "#0f172a"
+    },
+    {
+      "id": 4,
+      "type": "CraftyRefineDesk",
+      "pos": [
+        950,
+        80
+      ],
+      "size": [
+        450,
+        420
+      ],
+      "flags": {},
+      "order": 3,
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "images",
+          "type": "IMAGE",
+          "link": 1
+        },
+        {
+          "name": "fps",
+          "type": "FLOAT",
+          "link": 3,
+          "widget": {
+            "name": "fps"
+          }
+        },
+        {
+          "name": "audio",
+          "type": "AUDIO",
+          "link": 2
+        },
+        {
+          "name": "h3_model",
+          "type": "MODEL",
+          "link": null
+        },
+        {
+          "name": "h3_clip",
+          "type": "CLIP",
+          "link": null
+        },
+        {
+          "name": "h3_video_vae",
+          "type": "VAE",
+          "link": null
+        },
+        {
+          "name": "h3_audio_vae",
+          "type": "VAE",
+          "link": null
+        },
+        {
+          "name": "face_ref_1",
+          "type": "IMAGE",
+          "link": null
+        },
+        {
+          "name": "face_ref_2",
+          "type": "IMAGE",
+          "link": null
+        },
+        {
+          "name": "relayvsr_model",
+          "type": "MODEL",
+          "link": null
+        },
+        {
+          "name": "relayvsr_vae",
+          "type": "VAE",
+          "link": null
+        },
+        {
+          "name": "rife_model",
+          "type": "INTERP_MODEL",
+          "link": null
+        }
+      ],
+      "outputs": [
+        {
+          "name": "images",
+          "type": "IMAGE",
+          "links": [
+            4
+          ]
+        },
+        {
+          "name": "audio",
+          "type": "AUDIO",
+          "links": [
+            5
+          ]
+        },
+        {
+          "name": "fps",
+          "type": "FLOAT",
+          "links": [
+            6,
+            8
+          ]
+        },
+        {
+          "name": "streamed_video_path",
+          "type": "STRING",
+          "links": []
+        },
+        {
+          "name": "report",
+          "type": "STRING",
+          "links": []
+        }
+      ],
+      "title": "2 · Optional Source Restore (All OFF = 0.000s Bypass)",
+      "properties": {
+        "Node name for S&R": "CraftyRefineDesk"
+      },
+      "widgets_values": [
+        24.0,
+        false,
+        0.35,
+        48,
+        false,
+        0.0,
+        0.0,
+        0.5,
+        "",
+        false,
+        0.38,
+        768,
+        "close-up cinematic portrait of <Picture 1>, natural skin texture, crisp eyes",
+        false,
+        0.35,
+        5,
+        0.22,
+        "Off (1.0x)",
+        1.5,
+        "HIGHBITRATE_ULTRA",
+        0.85,
+        "Off (Keep FPS)",
+        "H.265 (HEVC 10-bit NVENC)",
+        10,
+        "Crafty/Refine/master",
+        false,
+        0.25,
+        0.0,
+        1.0,
+        1.0,
+        0.02,
+        42
+      ],
+      "widgets_values_named": {
+        "fps": 24.0,
+        "enable_flat_field": false,
+        "flat_field_strength": 0.35,
+        "flat_field_radius": 48,
+        "enable_derope": false,
+        "derope_start_s": 0.0,
+        "derope_end_s": 0.0,
+        "derope_strength": 0.5,
+        "derope_prompt": "",
+        "enable_face_refine": false,
+        "face_denoise": 0.38,
+        "face_crop_size": 768,
+        "face_prompt": "close-up cinematic portrait of <Picture 1>, natural skin texture, crisp eyes",
+        "enable_deflicker": false,
+        "deflicker_strength": 0.35,
+        "deflicker_window": 5,
+        "cut_threshold": 0.22,
+        "upscaler": "Off (1.0x)",
+        "upscale_factor": 1.5,
+        "rtx_quality": "HIGHBITRATE_ULTRA",
+        "rtx_strength": 0.85,
+        "interp_mode": "Off (Keep FPS)",
+        "stream_codec": "H.265 (HEVC 10-bit NVENC)",
+        "stream_quality": 10,
+        "stream_prefix": "Crafty/Refine/master",
+        "enable_finish": false,
+        "sharpen": 0.25,
+        "exposure_ev": 0.0,
+        "contrast": 1.0,
+        "saturation": 1.0,
+        "film_grain": 0.02,
+        "seed": 42
+      },
+      "color": "#312e81",
+      "bgcolor": "#0f172a"
+    },
+    {
+      "id": 5,
+      "type": "CraftyRefNormalizer",
+      "pos": [
+        950,
+        535
+      ],
+      "size": [
+        450,
+        210
+      ],
+      "flags": {},
+      "order": 4,
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "images",
+          "type": "IMAGE",
+          "link": 4
+        },
+        {
+          "name": "audio",
+          "type": "AUDIO",
+          "link": 5
+        },
+        {
+          "name": "fps",
+          "type": "FLOAT",
+          "link": 6,
+          "widget": {
+            "name": "fps"
+          }
+        }
+      ],
+      "outputs": [
+        {
+          "name": "images",
+          "type": "IMAGE",
+          "links": [
+            7
+          ]
+        },
+        {
+          "name": "audio",
+          "type": "AUDIO",
+          "links": [
+            9
+          ]
+        },
+        {
+          "name": "token_report",
+          "type": "STRING",
+          "links": []
+        },
+        {
+          "name": "width",
+          "type": "INT",
+          "links": []
+        },
+        {
+          "name": "height",
+          "type": "INT",
+          "links": []
+        }
+      ],
+      "title": "3 · Normalize to H3 Token Budget (0% Crop)",
+      "properties": {
+        "Node name for S&R": "CraftyRefNormalizer"
+      },
+      "widgets_values": [
+        "H3 Video Ref · Fast (0.25 MP ≈ 640×384)",
+        0.25,
+        "32",
+        "Cap 56f (~2.3s Fast)",
+        true,
+        24.0
+      ],
+      "widgets_values_named": {
+        "preset": "H3 Video Ref · Fast (0.25 MP ≈ 640×384)",
+        "custom_megapixels": 0.25,
+        "snap_multiple": "32",
+        "h3_frame_grid": "Cap 56f (~2.3s Fast)",
+        "downscale_only": true,
+        "fps": 24.0
+      },
+      "color": "#1e3a5f",
+      "bgcolor": "#0f172a"
+    },
+    {
+      "id": 6,
+      "type": "CraftyVideoCombine",
+      "pos": [
+        1435,
+        80
+      ],
+      "size": [
+        445,
+        560
+      ],
+      "flags": {},
+      "order": 5,
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "images",
+          "type": "IMAGE",
+          "link": 7
+        },
+        {
+          "name": "frame_rate",
+          "type": "FLOAT",
+          "link": 8,
+          "widget": {
+            "name": "frame_rate"
+          }
+        },
+        {
+          "name": "audio",
+          "type": "AUDIO",
+          "link": 9
+        },
+        {
+          "name": "continuity_ctx",
+          "type": "CRAFTY_CONTINUITY_CTX",
+          "link": null
+        },
+        {
+          "name": "passthrough_video_path",
+          "type": "STRING",
+          "link": null
+        }
+      ],
+      "outputs": [
+        {
+          "name": "filename",
+          "type": "STRING",
+          "links": []
+        }
+      ],
+      "title": "4 · Save H3-Ready Video Ref (10-bit NVENC)",
+      "properties": {
+        "Node name for S&R": "CraftyVideoCombine"
+      },
+      "widgets_values": [
+        24.0,
+        "H.265 (HEVC 10-bit NVENC)",
+        10,
+        "Crafty/RefPrep/VideoRef",
+        false,
+        false,
+        0,
+        false
+      ],
+      "widgets_values_named": {
+        "frame_rate": 24.0,
+        "codec": "H.265 (HEVC 10-bit NVENC)",
+        "quality": 10,
+        "filename_prefix": "Crafty/RefPrep/VideoRef",
+        "save_first_frame": false,
+        "save_last_frame": false,
+        "trim_leading_frames": 0,
+        "unload_after_save": false
+      },
+      "color": "#14532d",
+      "bgcolor": "#052e16"
+    },
+    {
+      "id": 7,
+      "type": "LoadImage",
+      "pos": [
+        495,
+        455
+      ],
+      "size": [
+        420,
+        315
+      ],
+      "flags": {},
+      "order": 6,
+      "mode": 2,
+      "inputs": [],
+      "outputs": [
+        {
+          "name": "IMAGE",
+          "type": "IMAGE",
+          "links": [
+            10
+          ]
+        },
+        {
+          "name": "MASK",
+          "type": "MASK",
+          "links": []
+        }
+      ],
+      "title": "Optional · Load Oversized Photo (Ctrl+M ON)",
+      "properties": {
+        "Node name for S&R": "LoadImage"
+      },
+      "widgets_values": [
+        "example.png",
+        "image"
+      ],
+      "color": "#334155",
+      "bgcolor": "#0f172a"
+    },
+    {
+      "id": 8,
+      "type": "CraftyRefNormalizer",
+      "pos": [
+        950,
+        790
+      ],
+      "size": [
+        450,
+        210
+      ],
+      "flags": {},
+      "order": 7,
+      "mode": 2,
+      "inputs": [
+        {
+          "name": "images",
+          "type": "IMAGE",
+          "link": 10
+        },
+        {
+          "name": "audio",
+          "type": "AUDIO",
+          "link": null
+        }
+      ],
+      "outputs": [
+        {
+          "name": "images",
+          "type": "IMAGE",
+          "links": [
+            11
+          ]
+        },
+        {
+          "name": "audio",
+          "type": "AUDIO",
+          "links": []
+        },
+        {
+          "name": "token_report",
+          "type": "STRING",
+          "links": []
+        },
+        {
+          "name": "width",
+          "type": "INT",
+          "links": []
+        },
+        {
+          "name": "height",
+          "type": "INT",
+          "links": []
+        }
+      ],
+      "title": "Optional · Cap Photo to 1.0 MP (0% Crop)",
+      "properties": {
+        "Node name for S&R": "CraftyRefNormalizer"
+      },
+      "widgets_values": [
+        "H3 Image Ref · Identity (1.0 MP ≈ 1024px)",
+        0.25,
+        "32",
+        "Keep All Frames",
+        true,
+        24.0
+      ],
+      "widgets_values_named": {
+        "preset": "H3 Image Ref · Identity (1.0 MP ≈ 1024px)",
+        "custom_megapixels": 0.25,
+        "snap_multiple": "32",
+        "h3_frame_grid": "Keep All Frames",
+        "downscale_only": true,
+        "fps": 24.0
+      },
+      "color": "#334155",
+      "bgcolor": "#0f172a"
+    },
+    {
+      "id": 9,
+      "type": "SaveImage",
+      "pos": [
+        1435,
+        690
+      ],
+      "size": [
+        445,
+        310
+      ],
+      "flags": {},
+      "order": 8,
+      "mode": 2,
+      "inputs": [
+        {
+          "name": "images",
+          "type": "IMAGE",
+          "link": 11
+        }
+      ],
+      "outputs": [],
+      "title": "Optional · Save Capped Photo (Crafty/RefPrep/PhotoRef)",
+      "properties": {
+        "Node name for S&R": "SaveImage"
+      },
+      "widgets_values": [
+        "Crafty/RefPrep/PhotoRef"
+      ],
+      "color": "#334155",
+      "bgcolor": "#0f172a"
+    }
+  ],
+  "links": [
+    [
+      1,
+      3,
+      0,
+      4,
+      0,
+      "IMAGE"
+    ],
+    [
+      2,
+      3,
+      1,
+      4,
+      2,
+      "AUDIO"
+    ],
+    [
+      3,
+      3,
+      2,
+      4,
+      1,
+      "FLOAT"
+    ],
+    [
+      4,
+      4,
+      0,
+      5,
+      0,
+      "IMAGE"
+    ],
+    [
+      5,
+      4,
+      1,
+      5,
+      1,
+      "AUDIO"
+    ],
+    [
+      6,
+      4,
+      2,
+      5,
+      2,
+      "FLOAT"
+    ],
+    [
+      7,
+      5,
+      0,
+      6,
+      0,
+      "IMAGE"
+    ],
+    [
+      8,
+      4,
+      2,
+      6,
+      1,
+      "FLOAT"
+    ],
+    [
+      9,
+      5,
+      1,
+      6,
+      2,
+      "AUDIO"
+    ],
+    [
+      10,
+      7,
+      0,
+      8,
+      0,
+      "IMAGE"
+    ],
+    [
+      11,
+      8,
+      0,
+      9,
+      0,
+      "IMAGE"
+    ]
+  ],
+  "groups": [
+    {
+      "id": 1,
+      "title": "1 · Guide & Notes",
+      "bounding": [
+        24,
+        34,
+        452,
+        790
+      ],
+      "color": "#1e293b"
+    },
+    {
+      "id": 2,
+      "title": "2 · Source Clip (+ Optional Photo Cap)",
+      "bounding": [
+        480,
+        34,
+        452,
+        755
+      ],
+      "color": "#1e3a5f"
+    },
+    {
+      "id": 3,
+      "title": "3 · Restore & H3 Normalizer (0% Crop)",
+      "bounding": [
+        935,
+        34,
+        480,
+        985
+      ],
+      "color": "#312e81"
+    },
+    {
+      "id": 4,
+      "title": "4 · Save H3-Ready Ref",
+      "bounding": [
+        1420,
+        34,
+        475,
+        985
+      ],
+      "color": "#14532d"
+    }
+  ],
+  "config": {},
+  "extra": {
+    "ds": {
+      "scale": 0.68,
+      "offset": [
+        20,
+        20
+      ]
+    },
+    "crafty_version": "3.1.0"
+  },
+  "version": 0.4
+}

@@ -1,0 +1,1402 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Crafty LLM Showrunner Studio</title>
+<style>
+  :root {
+    --bg: #0b0e14; --panel: #121722; --panel2: #171e2c; --border: #253046;
+    --text: #e6ecf8; --muted: #8b9bb8; --accent: #38bdf8; --green: #34d399;
+    --amber: #fbbf24; --red: #f87171; --purple: #a78bfa;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; font-family: Inter, system-ui, -apple-system, Segoe UI, sans-serif; background: var(--bg); color: var(--text); font-size: 14px; }
+  header { display: flex; align-items: center; justify-content: space-between; padding: 10px 16px; background: var(--panel); border-bottom: 1px solid var(--border); position: sticky; top: 0; z-index: 20; gap: 10px; flex-wrap: wrap; }
+  .brand { font-weight: 700; font-size: 15px; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+  .brand span { color: var(--accent); }
+  .pills { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+  .pill { font-size: 12px; padding: 4px 10px; border-radius: 999px; background: var(--panel2); border: 1px solid var(--border); display: inline-flex; align-items: center; gap: 6px; }
+  .pill.standby { border-color: #1f4d3f; color: #a7f3d0; }
+  .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--muted); flex-shrink: 0; }
+  .dot.ok { background: var(--green); box-shadow: 0 0 8px var(--green); }
+  .dot.bad { background: var(--red); }
+  .layout { display: grid; grid-template-columns: 280px 1fr; align-items: start; min-height: calc(100vh - 53px); }
+  aside { position: sticky; top: 53px; height: calc(100vh - 53px); overflow-y: auto; background: var(--panel); border-right: 1px solid var(--border); padding: 14px; display: flex; flex-direction: column; gap: 14px; }
+  main { padding: 18px 22px 60px; display: flex; flex-direction: column; gap: 16px; max-width: 1380px; width: 100%; min-width: 0; }
+  .card { background: var(--panel); border: 1px solid var(--border); border-radius: 12px; padding: 16px; }
+  .card h3 { margin: 0 0 12px; font-size: 13px; text-transform: uppercase; letter-spacing: .05em; color: var(--muted); display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+  button { background: var(--panel2); color: var(--text); border: 1px solid var(--border); border-radius: 8px; padding: 7px 12px; cursor: pointer; font-weight: 600; font-size: 13px; transition: .15s; }
+  button:hover { border-color: var(--accent); }
+  button:disabled { opacity: .45; cursor: not-allowed; }
+  button.primary { background: linear-gradient(135deg, #0284c7, #6366f1); border-color: transparent; color: #fff; }
+  button.green { background: #065f46; border-color: #10b981; color: #ecfdf5; }
+  button.danger { background: #7f1d1d; border-color: #ef4444; color: #fef2f2; }
+  button.amber { background: #78350f; border-color: #f59e0b; color: #fffbeb; }
+  button.sm { padding: 4px 8px; font-size: 12px; }
+  input, textarea, select { width: 100%; background: #0d121c; color: var(--text); border: 1px solid var(--border); border-radius: 8px; padding: 8px 10px; font-family: inherit; font-size: 13px; }
+  textarea { resize: vertical; line-height: 1.45; }
+  input[type=checkbox] { width: auto; accent-color: var(--accent); }
+  label.fld { display: flex; flex-direction: column; gap: 5px; font-size: 12px; color: var(--muted); }
+  .row { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+  .grid2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(175px, 1fr)); gap: 10px; }
+  .scene-item { padding: 9px 10px; border-radius: 8px; border: 1px solid transparent; cursor: pointer; display: flex; justify-content: space-between; align-items: center; background: var(--panel2); margin-bottom: 6px; }
+  .scene-item.active { border-color: var(--accent); background: #162338; }
+  .scene-item small { color: var(--muted); font-size: 11px; }
+  .cast-row { display: grid; grid-template-columns: 78px minmax(120px, 1fr) minmax(110px, 1fr) minmax(140px, 1.2fr) auto; gap: 8px; align-items: center; padding: 8px; background: var(--panel2); border-radius: 8px; margin-bottom: 6px; border: 1px solid var(--border); }
+  .cast-thumb { width: 72px; height: 54px; object-fit: cover; border-radius: 6px; background: #080b10; border: 1px solid var(--border); cursor: zoom-in; transition: transform .12s, border-color .12s; }
+  .cast-thumb:hover { border-color: var(--accent); transform: scale(1.04); }
+  #previewDlg { width: auto; max-width: 92vw; max-height: 92vh; text-align: center; }
+  #previewDlg img, #previewDlg video { max-width: 86vw; max-height: 78vh; border-radius: 8px; display: block; margin: 0 auto 10px; }
+  .tag-badge { font-family: ui-monospace, Consolas, monospace; font-size: 11px; padding: 2px 7px; border-radius: 6px; background: #1e293b; color: var(--accent); border: 1px solid #334155; }
+  .takes-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(360px, 1fr)); gap: 14px; }
+  .take-card { background: var(--panel2); border: 1px solid var(--border); border-radius: 12px; padding: 13px; display: flex; flex-direction: column; gap: 9px; }
+  .take-card.rendering { border-color: var(--accent); box-shadow: 0 0 0 1px rgba(56,189,248,.3); }
+  .take-card.done { border-color: #1f4d3f; }
+  .take-card.error { border-color: var(--red); }
+  .badge { font-size: 11px; font-weight: 700; padding: 2px 8px; border-radius: 999px; text-transform: uppercase; }
+  .badge.new { background: #1e3a5f; color: #93c5fd; }
+  .badge.continue { background: #064e3b; color: #6ee7b7; }
+  .badge.cut { background: #4c1d95; color: #ddd6fe; }
+  .badge.pass { background: #064e3b; color: #34d399; }
+  .badge.fail { background: #7f1d1d; color: #fca5a5; }
+  .tok-bar { padding: 10px 12px; border-radius: 10px; border: 1px solid var(--border); background: #0e1420; display: flex; flex-direction: column; gap: 6px; margin-bottom: 12px; }
+  .tok-bar.fast { border-color: #10b981; }
+  .tok-bar.moderate { border-color: #f59e0b; }
+  .tok-bar.heavy { border-color: #f97316; }
+  .tok-bar.danger { border-color: #ef4444; background: #1e1116; }
+  .frames-strip { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }
+  .frames-strip figure { margin: 0; position: relative; }
+  .frames-strip img { width: 100%; aspect-ratio: 16/9; object-fit: cover; border-radius: 6px; border: 1px solid var(--border); display: block; cursor: zoom-in; }
+  .frames-strip figcaption { position: absolute; bottom: 4px; left: 4px; font-size: 10px; background: rgba(0,0,0,.72); padding: 1px 5px; border-radius: 4px; color: #e2e8f0; }
+  video { width: 100%; border-radius: 8px; background: #000; max-height: 250px; }
+  .progress-bar { height: 7px; background: #0b0e14; border-radius: 999px; overflow: hidden; border: 1px solid var(--border); }
+  .progress-fill { height: 100%; background: linear-gradient(90deg, var(--accent), var(--purple)); width: 0%; transition: width .3s; }
+  .log-box { font-family: ui-monospace, Consolas, monospace; font-size: 11px; background: #080b10; border: 1px solid var(--border); border-radius: 8px; padding: 8px; height: 200px; overflow-y: auto; white-space: pre-wrap; color: #9fb3d1; }
+  dialog { background: var(--panel); color: var(--text); border: 1px solid var(--border); border-radius: 14px; padding: 18px; width: min(680px, 95vw); max-height: 90vh; overflow-y: auto; }
+  dialog::backdrop { background: rgba(0,0,0,.68); }
+  .section-box { background: #0e1420; border: 1px solid var(--border); border-radius: 10px; padding: 12px; display: flex; flex-direction: column; gap: 10px; }
+  .section-title { font-size: 12px; font-weight: 700; text-transform: uppercase; letter-spacing: .05em; color: var(--accent); margin: 0; }
+  .muted { color: var(--muted); font-size: 12px; }
+  .hidden { display: none !important; }
+  details summary { cursor: pointer; color: var(--accent); font-size: 12px; font-weight: 600; }
+
+  /* Video Noise-ogram & Audio Spectrogram */
+  .noiseogram-box { background: #090d14; border: 1px solid var(--border); border-radius: 8px; padding: 8px; margin-top: 8px; display: flex; flex-direction: column; gap: 6px; }
+  .noiseogram-metrics { display: flex; align-items: center; justify-content: space-between; gap: 4px; flex-wrap: wrap; font-family: ui-monospace, Consolas, monospace; font-size: 10px; color: var(--muted); }
+  .noiseogram-metrics span strong { color: var(--text); }
+  .noiseogram-svg { width: 100%; height: 84px; display: block; background: #06090f; border: 1px solid #1d273b; border-radius: 6px; }
+  .noiseogram-legend { display: flex; align-items: center; justify-content: space-between; font-size: 10px; color: var(--muted); }
+  .audio-spec-img { width: 100%; border-radius: 6px; border: 1px solid var(--border); background: #06090f; cursor: zoom-in; display: block; }
+
+  /* Input/ Directory Picker Modal */
+  #inputPickerDlg { width: min(780px, 95vw); }
+  .picker-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(152px, 1fr)); gap: 10px; max-height: 58vh; overflow-y: auto; margin-top: 10px; padding-right: 2px; }
+  .picker-card { background: var(--panel2); border: 1px solid var(--border); border-radius: 8px; padding: 6px; cursor: pointer; display: flex; flex-direction: column; gap: 5px; transition: border-color .15s, transform .12s; }
+  .picker-card:hover { border-color: var(--accent); transform: translateY(-1px); }
+  .picker-card.added { border-color: var(--green); background: #0f2422; }
+  .picker-thumb { width: 100%; height: 92px; border-radius: 6px; object-fit: cover; background: #080b10; border: 1px solid var(--border); display: flex; align-items: center; justify-content: center; font-size: 24px; color: var(--muted); }
+  .picker-fname { font-size: 11px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .picker-meta { display: flex; align-items: center; justify-content: space-between; font-size: 10px; color: var(--muted); gap: 4px; }
+  .seg-pills { display: inline-flex; border: 1px solid var(--border); border-radius: 8px; overflow: hidden; }
+  .seg-pills button { border: 0; border-radius: 0; padding: 5px 9px; font-size: 11px; background: #0d121c; color: var(--muted); }
+  .seg-pills button.active { background: #0284c7; color: #fff; }
+
+  /* Responsive layout for ComfyUI narrow sidebar tab */
+  @media (max-width: 780px) {
+    .layout { grid-template-columns: 1fr; }
+    aside { position: static; height: auto; border-right: none; border-bottom: 1px solid var(--border); }
+    main { padding: 12px 12px 48px; }
+    .cast-row { grid-template-columns: 72px 1fr; }
+    .takes-grid { grid-template-columns: 1fr; }
+  }
+</style>
+</head>
+<body>
+<header>
+  <div class="brand">🎬 Crafty <span>Showrunner</span> <small class="muted" style="font-weight:500">Pure-Crafty v3.1 · Lossless AV Continuity · Vision LLM</small></div>
+  <div class="pills">
+    <span class="pill"><span id="dotComfy" class="dot"></span>ComfyUI</span>
+    <span id="pillLlm" class="pill"><span id="dotLlm" class="dot"></span><span id="lblLlm">LLM</span></span>
+    <select id="presetSwitcher" style="width:auto; max-width:280px; padding:4px 8px; font-size:12px;" onchange="switchPreset(this.value)" title="1-click swap LLM backend (preserves saved API keys per backend)"></select>
+    <button class="sm" onclick="runDryRun()">🧪 Dry-Run</button>
+    <button class="sm" onclick="unloadLlm()">🧹 Unload LLM VRAM</button>
+    <button class="sm" onclick="openSettings()">⚙️ Settings</button>
+  </div>
+</header>
+
+<div class="layout">
+  <aside>
+    <div class="row" style="justify-content:space-between">
+      <strong style="font-size:13px">SCENES</strong>
+      <button class="sm primary" onclick="createNewScene()">+ New Scene</button>
+    </div>
+    <div id="sceneList"></div>
+
+    <div style="border-top:1px solid var(--border); padding-top:12px;">
+      <strong style="font-size:12px; color:var(--muted)">REUSABLE CAST PROFILES</strong>
+      <div id="profileList" style="margin-top:8px; display:flex; flex-direction:column; gap:6px;"></div>
+    </div>
+
+    <div style="border-top:1px solid var(--border); padding-top:12px; margin-top:auto;">
+      <div class="row" style="justify-content:space-between; margin-bottom:6px;">
+        <strong style="font-size:12px; color:var(--muted)">LIVE STATUS</strong>
+        <span id="statusPhase" class="tag-badge">idle</span>
+      </div>
+      <div id="statusMsg" class="muted" style="margin-bottom:6px;">Ready</div>
+      <div class="progress-bar"><div id="statusProg" class="progress-fill"></div></div>
+      <div id="livePreviewWrap" class="hidden" style="margin-top:8px;">
+        <div class="row" style="justify-content:space-between; margin-bottom:4px;">
+          <span class="muted">👁️ Live TAEH3 Step Preview</span>
+          <button class="sm" style="padding:2px 6px; font-size:11px;" onclick="openLivePreviewZoom()" title="Zoom live preview">🔍</button>
+        </div>
+        <img id="livePreviewImg" style="width:100%; border-radius:8px; border:1px solid var(--border); cursor:zoom-in; display:none;" onclick="openLivePreviewZoom()" />
+        <video id="livePreviewVid" autoplay loop muted playsinline controls style="width:100%; border-radius:8px; border:1px solid var(--border); display:none;"></video>
+      </div>
+      <div id="noiseogramWrap" class="noiseogram-box hidden">
+        <div class="row" style="justify-content:space-between;">
+          <span class="muted" style="font-weight:700; font-size:11px;">📈 Video Noise-ogram</span>
+          <span id="noiseStepBadge" class="tag-badge">0/0</span>
+        </div>
+        <div class="noiseogram-metrics">
+          <span>σ <strong id="noiseSigma">--</strong></span>
+          <span>Δ <strong id="noiseDelta">--</strong></span>
+          <span id="noiseSpeed">--</span>
+        </div>
+        <svg id="noiseogramSvg" class="noiseogram-svg" viewBox="0 0 248 84" preserveAspectRatio="none"></svg>
+        <div class="noiseogram-legend">
+          <span><span style="color:#38bdf8;">━</span> Δ Denoise &nbsp;<span style="color:#a78bfa;">╌</span> σ Sigma</span>
+          <span id="noiseEta"></span>
+        </div>
+        <div id="audioSpecWrap" class="hidden" style="margin-top:2px;">
+          <div class="muted" style="font-size:10px; margin-bottom:3px;">🔊 Audio Spectrogram</div>
+          <img id="audioSpecImg" class="audio-spec-img" onclick="openAudioSpecZoom()" title="Click to zoom audio spectrogram" />
+        </div>
+      </div>
+      <div id="logBox" class="log-box" style="margin-top:8px;"></div>
+    </div>
+  </aside>
+
+  <main id="mainStage">
+    <div class="card" id="emptyState">
+      <h3>Welcome to Crafty LLM Showrunner Studio</h3>
+      <p class="muted">Click <strong>+ New Scene</strong> on the left to label your cast once, give your Director LLM your scene direction, and let it autonomously shoot, Vision-QC, continuity-chain, and stitch your Pure-Crafty v3.1 takes.</p>
+    </div>
+
+    <div id="sceneEditor" class="hidden" style="display:flex; flex-direction:column; gap:16px;">
+      <!-- Scene Header -->
+      <div class="card">
+        <div class="row" style="justify-content:space-between">
+          <div class="row" style="flex:1; min-width:220px;">
+            <input id="sceneName" style="font-size:16px; font-weight:700; max-width:340px;" onchange="saveCurrentScene()" />
+            <span id="sceneIdBadge" class="tag-badge"></span>
+          </div>
+          <div class="row">
+            <input type="file" id="importSceneInput" accept=".json" class="hidden" onchange="importSceneFile(this.files[0])" />
+            <button class="sm" onclick="exportCurrentScene()" title="Download scene JSON backup">⬇️ Export</button>
+            <button class="sm" onclick="document.getElementById('importSceneInput').click()" title="Import scene JSON">⬆️ Import</button>
+            <button class="sm" onclick="saveCurrentScene(true)">💾 Save</button>
+            <button class="sm danger" onclick="deleteCurrentScene()">🗑️ Delete</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Cast & References -->
+      <div class="card">
+        <h3>
+          <span>🎭 Cast &amp; Visual References (Label Once → Reuse Forever)</span>
+          <span class="row">
+            <label class="row" style="font-size:12px; text-transform:none; letter-spacing:0; color:var(--text);">
+              <input type="checkbox" id="useWfRefs" onchange="saveCurrentScene()" /> Use refs already saved inside workflow
+            </label>
+            <button class="sm" onclick="saveAsProfile()">💾 Save Cast Profile</button>
+          </span>
+        </h3>
+        <div id="castPanel">
+          <div class="row" style="margin-bottom:10px;">
+            <input type="file" id="refLocalFileInput" accept="image/*,video/*,audio/*" multiple class="hidden" onchange="addLocalRefs(this.files)" />
+            <button class="sm primary" onclick="document.getElementById('refLocalFileInput').click()" title="Add local cast image(s), video, or audio (stays 100% local on your machine)">+ Add Local File</button>
+            <button class="sm" onclick="openInputPicker()" title="Pick existing files directly from ComfyUI input/ without duplicating them">📂 Pick from input/</button>
+            <select id="localCapPx" style="max-width:215px;" title="Non-destructive short-edge cap applied at encode time (originals on disk stay full-res so you can always scale back up)">
+              <option value="0" selected>Encode Cap: Auto (Canvas)</option>
+              <option value="2048">Encode Cap: 2048px (Max)</option>
+              <option value="1024">Encode Cap: 1024px (High)</option>
+              <option value="768">Encode Cap: 768px (Fast)</option>
+              <option value="512">Encode Cap: 512px (Light)</option>
+            </select>
+            <button class="sm amber" onclick="capAllCastImages()" title="Set non-destructive encode cap on all cast images in this scene (never overwrites originals on disk)">⚡ Apply Cap to All</button>
+            <select id="refmodPicker" style="max-width:230px;"></select>
+            <button class="sm" onclick="addSelectedRefMod()">+ Add RefMod (~512 tok)</button>
+          </div>
+          <div id="castRows"></div>
+        </div>
+        <div id="tokenMeter" class="tok-bar fast" style="margin-top:10px;">
+          <div class="row" style="justify-content:space-between;">
+            <strong id="tokVerdict" style="font-size:13px;">Calculating H3 token budget...</strong>
+            <span id="tokTotal" class="tag-badge">0 tokens</span>
+          </div>
+          <div id="tokBreakdown" class="muted"></div>
+        </div>
+      </div>
+
+      <!-- Director's Brief & Controls -->
+      <div class="card">
+        <h3><span>🧠 Director LLM Brief &amp; Shoot Settings</span></h3>
+        <label class="fld" style="margin-bottom:10px;">
+          Overall Scene Direction / Brief (what happens across the full sequence, mood, camera, audio)
+          <textarea id="sceneBrief" rows="4" placeholder="Describe the overall multi-take arc, tone, pacing, camera progression, and dialogue/audio direction..." onchange="saveCurrentScene()"></textarea>
+        </label>
+
+        <details style="margin-bottom:12px;">
+          <summary>Edit Director LLM System Prompt (MiniMax H3 Rules)</summary>
+          <textarea id="sceneSysPrompt" rows="7" style="margin-top:8px; font-family:ui-monospace,Consolas,monospace; font-size:12px;" onchange="saveCurrentScene()"></textarea>
+        </details>
+
+        <div class="grid2" style="margin-bottom:12px;">
+          <label class="fld">Takes<input id="numTakes" type="number" min="1" max="16" value="6" onchange="saveCurrentScene()" /></label>
+          <label class="fld">Default Sec / Take<input id="defaultDur" type="number" min="4" max="15" step="0.5" value="6" onchange="saveCurrentScene()" /></label>
+          <label class="fld">Continuity Overlap
+            <select id="overlapFrames" onchange="saveCurrentScene()">
+              <option value="22">22f (~0.9s · Fast)</option>
+              <option value="39">39f (~1.6s · Smooth)</option>
+              <option value="56">56f (~2.3s · Tight Lock)</option>
+            </select>
+          </label>
+          <label class="fld">Auto-QC Retries / Take<input id="maxRetries" type="number" min="0" max="4" value="1" onchange="saveCurrentScene()" /></label>
+          <label class="fld">Width Override (blank = workflow)<input id="widthOv" type="number" step="32" placeholder="inherit workflow" onchange="saveCurrentScene()" /></label>
+          <label class="fld">Height Override (blank = workflow)<input id="heightOv" type="number" step="32" placeholder="inherit workflow" onchange="saveCurrentScene()" /></label>
+        </div>
+
+        <div class="row" style="margin-bottom:14px; gap:18px;">
+          <label class="row"><input type="checkbox" id="autoRefine" checked onchange="saveCurrentScene()" /> 👁️ Vision Continuity Lock (First/Mid/Last → Next Prompt)</label>
+          <label class="row"><input type="checkbox" id="autoQc" checked onchange="saveCurrentScene()" /> ✅ Auto Vision QC (Review First/Mid/Last &amp; Auto-Reroll Fails)</label>
+        </div>
+
+        <div class="row" style="gap:10px;">
+          <button id="btnPlan" class="primary" onclick="planScene()">✨ Plan Shots (LLM)</button>
+          <button id="btnShoot" class="green" onclick="shootScene()">🎬 Shoot All Takes (Hands-Free)</button>
+          <button id="btnStop" class="danger hidden" onclick="stopShoot()">⏹ Stop Shoot</button>
+          <button id="btnAddTake" onclick="addManualTake()">+ Add Take Manually</button>
+          <button id="btnStitch" class="amber" onclick="stitchScene()">🎞️ Stitch Selected Winners</button>
+          <button id="btnRife" onclick="rifeFinal()">⚡ 60fps Final (Stream RIFE)</button>
+        </div>
+      </div>
+
+      <!-- Final Stitched Master -->
+      <div id="finalCard" class="card hidden">
+        <h3><span>🏆 Final Stitched Master</span><span id="finalPathLabel" class="muted"></span></h3>
+        <div class="grid2">
+          <div>
+            <div class="muted" style="margin-bottom:6px;">24fps Stitched Master (10-bit HEVC NVENC)</div>
+            <video id="finalVideo" controls loop></video>
+          </div>
+          <div id="final60Box" class="hidden">
+            <div class="muted" style="margin-bottom:6px;">⚡ 60fps Stream RIFE Master (10-bit HEVC NVENC)</div>
+            <video id="final60Video" controls loop></video>
+          </div>
+        </div>
+      </div>
+
+      <!-- Storyboard / Takes -->
+      <div class="card">
+        <h3><span>🎞️ Storyboard &amp; Takes</span><span id="takesSummary" class="muted"></span></h3>
+        <div id="takesGrid" class="takes-grid"></div>
+      </div>
+    </div>
+  </main>
+</div>
+
+<!-- Full-Size Reference / Preview Lightbox -->
+<dialog id="previewDlg" onclick="if(event.target===this) closePreview()">
+  <div id="previewContent"></div>
+  <div class="row" style="justify-content:space-between;">
+    <span id="previewCaption" class="muted"></span>
+    <button class="sm" onclick="closePreview()">Close (Esc)</button>
+  </div>
+</dialog>
+
+<!-- ComfyUI input/ File Picker Modal -->
+<dialog id="inputPickerDlg" onclick="if(event.target===this) this.close()">
+  <div class="row" style="justify-content:space-between; margin-bottom:10px;">
+    <h3 style="margin:0;">📂 Pick from ComfyUI input/</h3>
+    <div class="row">
+      <button class="sm" onclick="loadInputPickerFiles()">↻ Refresh</button>
+      <button class="sm danger" onclick="document.getElementById('inputPickerDlg').close()">Done</button>
+    </div>
+  </div>
+  <div class="row" style="gap:8px;">
+    <input id="inputPickerSearch" style="flex:1; min-width:180px;" placeholder="Filter files by filename..." oninput="renderInputPickerGrid()" />
+    <div class="seg-pills" id="inputPickerTypeBar">
+      <button type="button" class="active" data-type="all" onclick="setInputPickerType('all')">All</button>
+      <button type="button" data-type="image" onclick="setInputPickerType('image')">Images</button>
+      <button type="button" data-type="video" onclick="setInputPickerType('video')">Video</button>
+      <button type="button" data-type="audio" onclick="setInputPickerType('audio')">Audio</button>
+    </div>
+    <span id="inputPickerCount" class="muted"></span>
+  </div>
+  <div id="inputPickerGrid" class="picker-grid"></div>
+</dialog>
+
+<!-- Settings Modal -->
+<dialog id="settingsDlg">
+  <h3 style="margin-top:0;">⚙️ Crafty Showrunner Settings</h3>
+  <div style="display:flex; flex-direction:column; gap:12px;">
+    <div class="section-box">
+      <div class="section-title">ComfyUI &amp; Workflow</div>
+      <label class="fld">ComfyUI URL<input id="cfgComfyUrl" placeholder="http://127.0.0.1:8188" /></label>
+      <label class="fld">Workflow JSON Path (Pure-Crafty v3.1 or Compatible)<input id="cfgWfPath" placeholder="workflows/01 - Crafty H3 Video (Pure Crafty v3.1).json" /></label>
+      <div class="grid2">
+        <label class="fld">ComfyUI Input Directory<input id="cfgInDir" placeholder="auto-detected" /></label>
+        <label class="fld">ComfyUI Output Directory<input id="cfgOutDir" placeholder="auto-detected" /></label>
+      </div>
+    </div>
+
+    <div class="section-box">
+      <div class="section-title">Director LLM Endpoint</div>
+      <label class="fld">LLM API Base URL (llama-server / Unsloth Studio / Ollama)<input id="cfgLlmUrl" placeholder="http://127.0.0.1:8190/v1" /></label>
+      <label class="fld">LLM API Key (stored locally in data/config.json only)<input id="cfgLlmKey" type="password" placeholder="optional local API key" /></label>
+      <label class="fld">LLM Model Name
+        <div class="row">
+          <input id="cfgLlmModel" style="flex:1" />
+          <select id="cfgModelPick" style="max-width:220px" onchange="if(this.value) document.getElementById('cfgLlmModel').value=this.value"></select>
+        </div>
+      </label>
+      <label class="fld">Max Output Tokens (for Planning)<input id="cfgMaxTok" type="number" min="1024" max="32768" step="512" value="8192" /></label>
+      <label class="row"><input type="checkbox" id="cfgNoThink" /> Disable &lt;think&gt; reasoning (Recommended — avoids token bloat &amp; timeouts)</label>
+      <label class="row"><input type="checkbox" id="cfgUnload" /> Auto-unload LLM VRAM before every ComfyUI render</label>
+    </div>
+
+    <div class="section-box">
+      <div class="section-title">On-Demand Local llama-server (0-GB VRAM Standby)</div>
+      <div class="muted">When active preset is <code>local_llama</code>, Showrunner auto-starts <code>llama-server</code> only for planning/Vision QC and terminates it immediately before ComfyUI renders.</div>
+      <label class="fld">llama-server Executable Path (<code>llama_server_path</code>)<input id="cfgLlamaServerPath" placeholder="/path/to/llama-server (or llama-server.exe)" /></label>
+      <label class="fld">GGUF Model Directory (<code>llama_model_dir</code>)<input id="cfgLlamaModelDir" placeholder="/path/to/models/LLM (auto-finds .gguf + mmproj + chat_template)" /></label>
+      <div class="grid2">
+        <label class="fld">GPU Device (<code>llama_device</code>)<input id="cfgLlamaDevice" placeholder="CUDA0" /></label>
+        <label class="fld">Local Port (<code>llama_port</code>)<input id="cfgLlamaPort" type="number" min="1024" max="65535" value="8190" /></label>
+      </div>
+      <label class="fld">CUDA Runtime Library Directory (<code>cuda_lib_dir</code>, optional)<input id="cfgCudaLibDir" placeholder="optional folder containing CUDA DLLs / .so libs" /></label>
+      <details>
+        <summary>Optional Explicit GGUF / mmproj / Template Overrides</summary>
+        <div style="display:flex; flex-direction:column; gap:8px; margin-top:8px;">
+          <label class="fld">Explicit GGUF Path (<code>llama_gguf_path</code>)<input id="cfgLlamaGgufPath" placeholder="optional override" /></label>
+          <label class="fld">Explicit Vision mmproj Path (<code>llama_mmproj_path</code>)<input id="cfgLlamaMmprojPath" placeholder="optional override" /></label>
+          <label class="fld">Explicit Chat Template Path (<code>llama_template_path</code>)<input id="cfgLlamaTemplatePath" placeholder="optional override" /></label>
+        </div>
+      </details>
+    </div>
+  </div>
+  <div class="row" style="justify-content:flex-end; margin-top:16px;">
+    <button onclick="document.getElementById('settingsDlg').close()">Cancel</button>
+    <button class="primary" onclick="saveSettings()">Save Settings</button>
+  </div>
+</dialog>
+
+<dialog id="metalDraft" aria-labelledby="metalTitle">
+  <form id="metalForm" style="display:grid;gap:14px" onsubmit="event.preventDefault(); downloadMetalDraft(this)">
+    <strong id="metalTitle"></strong>
+    <div>Open the JSON in ComfyUI with Crafty Metal Nodes installed. Choose one opening still on the Mac, then run. The image defines the cast and composition.</div>
+    <label class="fld">Motion, camera and sound
+      <textarea name="motion" rows="5" required></textarea>
+    </label>
+    <div class="grid2">
+      <label class="fld">Canvas · centre crop<select name="canvas"></select></label>
+      <label class="fld">Seconds · 24 fps<input name="seconds" type="number" required min="1" max="5" step="1" placeholder="Choose 1 to 5"></label>
+      <label class="fld">Draft seed<input name="draftSeed" type="number" required min="0" max="4294967295" step="1" placeholder="Try 6238"></label>
+    </div>
+    <div class="muted" id="metalNote"></div>
+    <div role="alert" id="metalError" style="color:var(--amber)"></div>
+    <div class="row" style="justify-content:flex-end">
+      <button type="button" onclick="this.closest('dialog').close()">Cancel</button>
+      <button class="primary" type="submit">Download Mac workflow</button>
+    </div>
+  </form>
+</dialog>
+
+<script id="metalDraftScript">
+// One resolved take crosses machines. Never export a scene, asset path or H3 state.
+const metalSizes = ['768 x 448', '1024 x 576', '448 x 768', '576 x 1024', '576 x 576', '768 x 768'];
+const validDraftSeed = n => Number.isInteger(n) && n >= 0 && n <= 4294967295;
+const validDraftDuration = n => Number.isInteger(n) && n >= 1 && n <= 5;
+
+function metalWorkflow(index, motion, size, seconds, seed) {
+  if (!Number.isSafeInteger(index) || index < 1) throw Error('Choose a numbered take.');
+  if (!motion.trim()) throw Error('Describe the motion and sound for this draft.');
+  if (/<\s*(picture|image|video|audio|refmod)\b[^>]*>/i.test(motion))
+    throw Error('Replace H3 reference tags with descriptions of people or objects in the opening still.');
+  if (!metalSizes.includes(size) || !validDraftDuration(seconds) || !validDraftSeed(seed))
+    throw Error('Choose a listed canvas, 1–5 whole seconds and a seed from 0 to 4294967295.');
+  const name = 'Take' + String(index).padStart(2, '0');
+  const node = (id, type, title, pos, size, inputs, outputs, widgets_values) => ({
+    id, type, title, pos, size, order:id-1, mode:0, flags:{}, inputs, outputs, widgets_values,
+    properties:{'Node name for S&R':type}
+  });
+  const nodes = [
+    node(1, 'LoadImage', '01   /   Choose one opening still', [20,60], [390,410], [],
+      [{name:'IMAGE',type:'IMAGE',links:[1]}, {name:'MASK',type:'MASK',links:null}], ['', 'image']),
+    node(2, 'CraftyMetalLTX25', '02   /   Motion + sound', [466,60], [455,590],
+      [{name:'image',type:'IMAGE',link:1}], [{name:'video',type:'VIDEO',links:[2]}],
+      [motion.trim(), seed, 'fixed', size, seconds, true, 'Crafty MLX (preview)']),
+    node(3, 'SaveVideo', '03   /   Save MP4', [980,60], [450,500],
+      [{name:'video',type:'VIDEO',link:2}], [{name:'video',type:'VIDEO',links:null}],
+      ['Crafty/Showrunner/MLX/' + name, 'mp4', 'auto']),
+    node(4, 'MarkdownNote', 'Showrunner  /  ' + name, [20,520], [390,215], [], [],
+      ['**Choose your still first.** Match the canvas to its shape. LTX crops the centre.\n\nStart with **1 second** at **768 × 448**. Longer clips and larger canvases cost more time and memory. Keep the seed fixed to compare changes.\n\nThe Mac needs the Crafty MLX worker and both video packs. Save Video writes an MP4 with sound.'])
+  ];
+  return {version:0.4, last_node_id:4, last_link_id:2, nodes, groups:[], config:{},
+    links:[[1,1,0,2,0,'IMAGE'],[2,2,0,3,0,'VIDEO']], extra:{ds:{scale:0.75,offset:[60,70]}}};
+}
+
+function openMetalDraft(take) {
+  if (!['new','cut'].includes(take.transition || 'new')) return;
+  const form = document.getElementById('metalForm');
+  const fields = form.elements;
+  form.dataset.index = take.index;
+  document.getElementById('metalTitle').textContent = 'Mac draft · Take ' + take.index + ' · LTX 2.5';
+  fields.motion.value = take.prompt || '';
+  fields.canvas.replaceChildren(...metalSizes.map(size => new Option(size, size)));
+  fields.seconds.value = validDraftDuration(take.duration) ? take.duration : '';
+  fields.draftSeed.value = validDraftSeed(take.seed) ? take.seed : (take.seed == null ? 6238 : '');
+  const notes = ['Only this draft changes. Cast files, RefMods, audio and H3 checkpoints stay on the PC.'];
+  if (!fields.seconds.value) notes.push('Pick a shorter test or split a longer shot into cuts.');
+  if (!fields.draftSeed.value) notes.push('The H3 seed is outside the Mac range. Choose a separate draft seed.');
+  document.getElementById('metalNote').textContent = notes.join(' ');
+  document.getElementById('metalError').textContent = '';
+  document.getElementById('metalDraft').showModal();
+}
+
+function downloadMetalDraft(form) {
+  const f = form.elements;
+  try {
+    const graph = metalWorkflow(Number(form.dataset.index), f.motion.value, f.canvas.value,
+      f.seconds.valueAsNumber, f.draftSeed.valueAsNumber);
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(new Blob([JSON.stringify(graph, null, 2)], {type:'application/json'}));
+    a.download = 'Crafty-Mac-Take-' + form.dataset.index + '.json';
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+    form.closest('dialog').close();
+  } catch (error) {
+    document.getElementById('metalError').textContent = error.message;
+  }
+}
+</script>
+
+<script>
+const API_BASE = '/crafty_showrunner';
+
+let config = {};
+let scenes = [];
+let profiles = [];
+let availableRefmods = [];
+let curScene = null;
+let lastStatusRunning = false;
+let lastPreviewSeq = 0;
+let lastPreviewMime = 'image/jpeg';
+let lastAudioSpecSrc = '';
+let inputPickerFiles = [];
+let inputPickerType = 'all';
+
+function escHtml(str) {
+  return String(str ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;');
+}
+
+async function api(path, opts = {}) {
+  const url = path.startsWith(API_BASE) ? path : API_BASE + path;
+  const r = await fetch(url, opts);
+  const data = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(data.error || `HTTP ${r.status}`);
+  return data;
+}
+
+function mediaUrl(absPath) {
+  return `${API_BASE}/media?path=${encodeURIComponent(absPath)}&t=${Date.now()}`;
+}
+
+function renderPresetSwitcher() {
+  const sel = document.getElementById('presetSwitcher');
+  const presets = config.llm_presets || {};
+  sel.innerHTML = Object.entries(presets).map(([id, pr]) =>
+    `<option value="${escHtml(id)}" ${config.active_preset === id ? 'selected' : ''}>${escHtml(pr.label || id)}</option>`
+  ).join('');
+  document.getElementById('lblLlm').textContent = config.llm_model || 'LLM';
+}
+
+async function switchPreset(pid) {
+  try {
+    config = await api('/preset', {
+      method: 'POST', headers: {'Content-Type':'application/json'},
+      body: JSON.stringify({ preset_id: pid })
+    });
+    renderPresetSwitcher();
+    refreshHealth();
+  } catch (e) {
+    alert('Failed to switch preset: ' + e.message);
+  }
+}
+
+function openLivePreviewZoom() {
+  if (!lastPreviewSeq) return;
+  const url = `${API_BASE}/live-preview?seq=${lastPreviewSeq}`;
+  if ((lastPreviewMime || '').startsWith('video/')) {
+    document.getElementById('previewContent').innerHTML = `<video src="${url}" controls autoplay loop playsinline></video>`;
+  } else {
+    document.getElementById('previewContent').innerHTML = `<img src="${url}" />`;
+  }
+  document.getElementById('previewCaption').textContent = 'Live TAEH3 Sampling Preview';
+  document.getElementById('previewDlg').showModal();
+}
+
+function openAudioSpecZoom() {
+  if (!lastAudioSpecSrc) return;
+  document.getElementById('previewContent').innerHTML = `<img src="${lastAudioSpecSrc}" />`;
+  document.getElementById('previewCaption').textContent = 'Live Audio Spectrogram';
+  document.getElementById('previewDlg').showModal();
+}
+
+function formatStepMs(ms) {
+  const n = Number(ms || 0);
+  if (!Number.isFinite(n) || n <= 0) return '--';
+  return n >= 1000 ? `${(n / 1000).toFixed(1)}s/step` : `${Math.round(n)}ms/step`;
+}
+
+function renderNoiseogram(ps) {
+  const wrap = document.getElementById('noiseogramWrap');
+  if (!ps || typeof ps !== 'object') return;
+  const step = Number(ps.step || 0);
+  const total = Number(ps.total || 0);
+  const hist = Array.isArray(ps.delta_history) ? ps.delta_history : [];
+  const sigmas = Array.isArray(ps.sigmas) ? ps.sigmas : [];
+  const hasSpec = typeof ps.audio_spec === 'string' && ps.audio_spec.length > 0;
+
+  if (!total && !step && !hist.length && !hasSpec) {
+    return;
+  }
+  wrap.classList.remove('hidden');
+
+  document.getElementById('noiseStepBadge').textContent = total ? `Step ${step}/${total}` : `Step ${step}`;
+  const sigmaVal = Number(ps.sigma);
+  document.getElementById('noiseSigma').textContent = Number.isFinite(sigmaVal) ? sigmaVal.toFixed(3) : '--';
+  const deltaVal = Number(ps.delta);
+  document.getElementById('noiseDelta').textContent = Number.isFinite(deltaVal) ? deltaVal.toFixed(4) : '--';
+  const msVal = Number(ps.avg_step_ms || ps.step_ms || 0);
+  document.getElementById('noiseSpeed').textContent = formatStepMs(msVal);
+
+  const remSteps = Math.max(0, total - step);
+  const etaEl = document.getElementById('noiseEta');
+  if (remSteps > 0 && msVal > 0) {
+    const etaSec = Math.round((remSteps * msVal) / 1000);
+    etaEl.textContent = etaSec >= 60 ? `ETA ~${Math.floor(etaSec / 60)}m ${etaSec % 60}s` : `ETA ~${etaSec}s`;
+  } else if (total > 0 && step >= total) {
+    etaEl.textContent = 'Done';
+  } else {
+    etaEl.textContent = '';
+  }
+
+  // Render SVG chart (248 x 84)
+  const svg = document.getElementById('noiseogramSvg');
+  const W = 248, H = 84, padL = 6, padR = 6, padT = 8, padB = 8;
+  const plotW = W - padL - padR;
+  const plotH = H - padT - padB;
+  const maxSteps = Math.max(total || 0, hist.length || 0, sigmas.length > 1 ? sigmas.length - 1 : 0, 1);
+
+  const xForStep = (st) => {
+    const frac = maxSteps <= 1 ? 1 : Math.min(1, Math.max(0, (st - 1) / (maxSteps - 1)));
+    return padL + frac * plotW;
+  };
+
+  let parts = [];
+  // Subtle horizontal grid lines
+  for (const g of [0.25, 0.5, 0.75]) {
+    const y = (padT + g * plotH).toFixed(1);
+    parts.push(`<line x1="${padL}" y1="${y}" x2="${W - padR}" y2="${y}" stroke="#1b263b" stroke-width="1" />`);
+  }
+
+  // Sigma curve (normalized to max sigma, usually 1.0)
+  let sigmaPts = [];
+  if (sigmas.length >= 2) {
+    const maxSig = Math.max(...sigmas.map(Number).filter(Number.isFinite), 1.0);
+    sigmaPts = sigmas.map((sv, idx) => {
+      const x = padL + (idx / Math.max(1, sigmas.length - 1)) * plotW;
+      const y = padT + (1 - Math.max(0, Math.min(1, Number(sv) / maxSig))) * plotH;
+      return [x, y];
+    });
+  } else if (hist.length >= 1) {
+    const vals = hist.map((h) => Number(h.sigma)).filter(Number.isFinite);
+    const maxSig = Math.max(...vals, 1.0);
+    sigmaPts = hist
+      .filter((h) => Number.isFinite(Number(h.sigma)))
+      .map((h) => [xForStep(Number(h.step || 1)), padT + (1 - Math.max(0, Math.min(1, Number(h.sigma) / maxSig))) * plotH]);
+  }
+  if (sigmaPts.length >= 2) {
+    const d = sigmaPts.map((p, i) => `${i === 0 ? 'M' : 'L'}${p[0].toFixed(1)},${p[1].toFixed(1)}`).join(' ');
+    parts.push(`<path d="${d}" fill="none" stroke="#a78bfa" stroke-width="1.5" stroke-dasharray="3,2.5" opacity="0.72" />`);
+  }
+
+  // Delta denoise history curve
+  const deltaPoints = hist
+    .filter((h) => Number.isFinite(Number(h.delta)))
+    .map((h, idx) => ({
+      step: Number(h.step || idx + 1),
+      delta: Math.max(0, Number(h.delta)),
+    }));
+
+  if (deltaPoints.length >= 1) {
+    const maxD = Math.max(...deltaPoints.map((p) => p.delta), 1e-4);
+    const coords = deltaPoints.map((p) => [
+      xForStep(p.step),
+      padT + (1 - Math.min(1, p.delta / maxD)) * plotH,
+    ]);
+    if (coords.length >= 2) {
+      const lineD = coords.map((p, i) => `${i === 0 ? 'M' : 'L'}${p[0].toFixed(1)},${p[1].toFixed(1)}`).join(' ');
+      const areaD = `${lineD} L${coords[coords.length - 1][0].toFixed(1)},${(padT + plotH).toFixed(1)} L${coords[0][0].toFixed(1)},${(padT + plotH).toFixed(1)} Z`;
+      parts.push(`<defs><linearGradient id="deltaGrad" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="#38bdf8" stop-opacity="0.34"/><stop offset="100%" stop-color="#38bdf8" stop-opacity="0.02"/></linearGradient></defs>`);
+      parts.push(`<path d="${areaD}" fill="url(#deltaGrad)" />`);
+      parts.push(`<path d="${lineD}" fill="none" stroke="#38bdf8" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" />`);
+    }
+    for (let i = 0; i < coords.length; i++) {
+      const [cx, cy] = coords[i];
+      const isLast = i === coords.length - 1;
+      parts.push(`<circle cx="${cx.toFixed(1)}" cy="${cy.toFixed(1)}" r="${isLast ? 3.2 : 2}" fill="${isLast ? '#e0f2fe' : '#38bdf8'}" stroke="#0284c7" stroke-width="1" />`);
+    }
+  } else {
+    parts.push(`<text x="${W / 2}" y="${H / 2 + 3}" text-anchor="middle" fill="#64748b" font-size="10" font-family="ui-monospace,monospace">awaiting step telemetry...</text>`);
+  }
+  svg.innerHTML = parts.join('');
+
+  // Optional Audio Spectrogram
+  const specWrap = document.getElementById('audioSpecWrap');
+  const specImg = document.getElementById('audioSpecImg');
+  if (hasSpec) {
+    const src = ps.audio_spec.startsWith('data:') ? ps.audio_spec : `data:image/png;base64,${ps.audio_spec}`;
+    lastAudioSpecSrc = src;
+    specImg.src = src;
+    specWrap.classList.remove('hidden');
+  } else {
+    specWrap.classList.add('hidden');
+  }
+}
+
+function exportCurrentScene() {
+  if (!curScene) return;
+  collectSceneFields();
+  const blob = new Blob([JSON.stringify(curScene, null, 2)], { type: 'application/json' });
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = `${curScene.id}.scene.json`;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+}
+
+async function importSceneFile(file) {
+  if (!file) return;
+  try {
+    const obj = JSON.parse(await file.text());
+    obj.id = (obj.id || file.name.replace(/\.json$/i, '')) + '_' + (Date.now() % 10000);
+    const created = await api('/scenes', {
+      method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify(obj)
+    });
+    if (Array.isArray(obj.takes) && obj.takes.length) {
+      created.takes = obj.takes;
+      await api('/scenes/' + encodeURIComponent(created.id), {
+        method: 'PUT', headers: {'Content-Type':'application/json'}, body: JSON.stringify(created)
+      });
+    }
+    await refreshScenes();
+    await loadScene(created.id);
+  } catch (e) { alert('Import failed: ' + e.message); }
+}
+
+async function init() {
+  try {
+    config = await api('/config');
+    renderPresetSwitcher();
+    await Promise.all([refreshHealth(), refreshRefmods(), refreshProfiles(), refreshScenes()]);
+    const reqScene = new URLSearchParams(window.location.search).get('scene');
+    if (reqScene && scenes.some((s) => s.id === reqScene)) {
+      await loadScene(reqScene);
+    } else if (scenes.length) {
+      await loadScene(scenes[0].id);
+    }
+  } catch (e) {
+    document.getElementById('statusMsg').textContent = 'Init error: ' + e.message;
+  }
+  setInterval(pollStatus, 1500);
+}
+
+async function refreshHealth() {
+  try {
+    const h = await api('/health');
+    document.getElementById('dotComfy').className = 'dot ' + (h.comfy_ok ? 'ok' : 'bad');
+    document.getElementById('dotLlm').className = 'dot ' + (h.llm_ok ? 'ok' : 'bad');
+    const pill = document.getElementById('pillLlm');
+    pill.classList.toggle('standby', !!h.llm_standby);
+    document.getElementById('lblLlm').textContent = h.llm_standby
+      ? `${config.llm_model || 'local-llama'} · Standby · 0 GB`
+      : (config.llm_model || 'LLM');
+    const sel = document.getElementById('cfgModelPick');
+    sel.innerHTML = '<option value="">-- detected models --</option>' + (h.llm_models || []).map(m => `<option value="${escHtml(m)}">${escHtml(m)}</option>`).join('');
+  } catch (e) {}
+}
+
+async function refreshRefmods() {
+  try {
+    const d = await api('/refmods');
+    availableRefmods = d.refmods || [];
+    const sel = document.getElementById('refmodPicker');
+    sel.innerHTML = '<option value="">-- pick RefMod --</option>' + availableRefmods.map(n => `<option value="${escHtml(n)}">${escHtml(n)}</option>`).join('');
+  } catch (e) {}
+}
+
+async function refreshProfiles() {
+  try {
+    const d = await api('/profiles');
+    profiles = d.profiles || [];
+    const el = document.getElementById('profileList');
+    el.innerHTML = profiles.length
+      ? profiles.map((p, i) => `<button class="sm" style="text-align:left" onclick="applyProfile(${i})">🎭 ${escHtml(p.name)} <span class="muted">(${(p.cast_items||[]).length} img · ${(p.refmods||[]).length} rm)</span></button>`).join('')
+      : '<span class="muted">No saved cast profiles yet.</span>';
+  } catch (e) {}
+}
+
+async function refreshScenes() {
+  try {
+    const d = await api('/scenes');
+    scenes = d.scenes || [];
+    const el = document.getElementById('sceneList');
+    el.innerHTML = scenes.map(s => `
+      <div class="scene-item ${curScene && curScene.id === s.id ? 'active' : ''}" onclick="loadScene('${escHtml(s.id)}')">
+        <div><strong>${escHtml(s.name)}</strong><br><small>${s.done_takes}/${s.num_takes} takes</small></div>
+      </div>`).join('') || '<div class="muted">No scenes yet.</div>';
+  } catch (e) {}
+}
+
+async function createNewScene() {
+  const name = prompt('Scene name (e.g., Sunset_Rooftop):', 'Scene_' + (scenes.length + 1));
+  if (!name) return;
+  const s = await api('/scenes', { method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify({ name }) });
+  await refreshScenes();
+  await loadScene(s.id);
+}
+
+async function loadScene(id) {
+  curScene = await api('/scenes/' + encodeURIComponent(id));
+  document.getElementById('emptyState').classList.add('hidden');
+  document.getElementById('sceneEditor').classList.remove('hidden');
+  renderScene();
+  await refreshScenes();
+}
+
+function renderScene() {
+  if (!curScene) return;
+  document.getElementById('sceneName').value = curScene.name || '';
+  document.getElementById('sceneIdBadge').textContent = curScene.id;
+  document.getElementById('sceneBrief').value = curScene.brief || '';
+  document.getElementById('sceneSysPrompt').value = curScene.system_prompt || config.system_prompt || '';
+  document.getElementById('numTakes').value = curScene.num_takes || 6;
+  document.getElementById('defaultDur').value = curScene.default_duration || 6;
+  document.getElementById('overlapFrames').value = curScene.overlap_frames || 22;
+  document.getElementById('maxRetries').value = curScene.max_retries ?? 1;
+  document.getElementById('widthOv').value = curScene.width_override || '';
+  document.getElementById('heightOv').value = curScene.height_override || '';
+  document.getElementById('autoRefine').checked = curScene.auto_refine_continuity !== false;
+  document.getElementById('autoQc').checked = curScene.auto_qc !== false;
+  document.getElementById('useWfRefs').checked = !!curScene.use_workflow_refs;
+  document.getElementById('castPanel').classList.toggle('hidden', !!curScene.use_workflow_refs);
+
+  renderCast();
+  renderTakes();
+  renderFinal();
+  refreshTokenMeter();
+}
+
+async function refreshTokenMeter() {
+  if (!curScene) return;
+  try {
+    const res = await api('/token-estimate', {
+      method: 'POST', headers: {'Content-Type':'application/json'},
+      body: JSON.stringify({
+        width: curScene.width_override || 1376,
+        height: curScene.height_override || 768,
+        duration: curScene.default_duration || 6,
+        overlap_frames: curScene.overlap_frames || 22,
+        cast_items: curScene.use_workflow_refs ? [] : (curScene.cast_items || []),
+        refmods: curScene.use_workflow_refs ? [] : (curScene.refmods || []),
+      })
+    });
+    const bar = document.getElementById('tokenMeter');
+    bar.className = 'tok-bar ' + (res.level || 'fast');
+    document.getElementById('tokVerdict').textContent = res.verdict || 'Token budget ready';
+    const tokLbl = res.overlap_tokens > 0
+      ? `Take 1: ${(res.total_take1 || 0).toLocaleString()} · Cont: ${(res.total_tokens || 0).toLocaleString()} tok`
+      : `${(res.total_tokens || 0).toLocaleString()} tokens`;
+    document.getElementById('tokTotal').textContent = tokLbl;
+    const refNote = curScene.use_workflow_refs
+      ? '(using refs saved inside workflow — not counted here)'
+      : `Refs: ${(res.ref_tokens || 0).toLocaleString()} tok (VAE ${(res.ref_vae_tokens || 0).toLocaleString()} + Qwen-VL ${(res.ref_vl_tokens || 0).toLocaleString()}) · RefMods: ${(res.refmod_tokens || 0).toLocaleString()} tok`;
+    document.getElementById('tokBreakdown').textContent =
+      `Canvas ${res.width}×${res.height} × ${res.frames}f: ${(res.video_tokens || 0).toLocaleString()} tok (+${(res.overlap_tokens || 0).toLocaleString()} overlap)  |  ${refNote}  |  Audio+Text: ~${(res.audio_text_tokens || 0).toLocaleString()}`;
+    if (!curScene.use_workflow_refs && Array.isArray(res.per_item_tokens)) {
+      let changed = false;
+      (curScene.cast_items || []).forEach((ci, idx) => {
+        if (res.per_item_tokens[idx] && ci.h3_tokens !== res.per_item_tokens[idx]) {
+          ci.h3_tokens = res.per_item_tokens[idx];
+          changed = true;
+        }
+      });
+      if (changed) renderCast();
+    }
+  } catch (e) {}
+}
+
+function openPreview(absPath, type, caption) {
+  const box = document.getElementById('previewContent');
+  const url = mediaUrl(absPath);
+  if (type === 'video') {
+    box.innerHTML = `<video controls autoplay loop src="${url}"></video>`;
+  } else if (type === 'audio') {
+    box.innerHTML = `<audio controls autoplay src="${url}" style="width:420px;margin:20px 0;"></audio>`;
+  } else {
+    box.innerHTML = `<img src="${url}" />`;
+  }
+  document.getElementById('previewCaption').textContent = caption || absPath;
+  document.getElementById('previewDlg').showModal();
+}
+
+function closePreview() {
+  document.getElementById('previewContent').innerHTML = '';
+  document.getElementById('previewDlg').close();
+}
+
+function renderCast() {
+  const box = document.getElementById('castRows');
+  const items = curScene.cast_items || [];
+  const rmods = curScene.refmods || [];
+  let html = '';
+  let imgIdx = 0;
+  items.forEach((ci, i) => {
+    const tag = ci.type === 'video' ? '&lt;Video&gt;' : ci.type === 'audio' ? '&lt;Audio&gt;' : `&lt;Image ${++imgIdx}&gt;`;
+    const dimTxt = (ci.width && ci.height) ? `${ci.width}×${ci.height}` : '';
+    const tokBadge = ci.h3_tokens ? `<span class="tag-badge" style="color:${ci.h3_tokens > 3800 ? 'var(--amber)' : 'var(--green)'}">${ci.h3_tokens.toLocaleString()} tok</span>` : '';
+    const capJs = escHtml(`${ci.label || ci.filename || ''} ${dimTxt}`).replace(/'/g, '&#39;');
+    const pathAttr = escHtml(ci.abs_path || '');
+    let thumb = `<div class="cast-thumb"></div>`;
+    if (ci.abs_path) {
+      if (ci.type === 'video') {
+        thumb = `<video class="cast-thumb" muted loop src="${mediaUrl(ci.abs_path)}" onmouseover="this.play()" onmouseout="this.pause()" data-path="${pathAttr}" data-type="video" data-cap="${capJs}" onclick="openPreview(this.dataset.path,this.dataset.type,this.dataset.cap)" title="Click to preview full size"></video>`;
+      } else if (ci.type === 'audio') {
+        thumb = `<div class="cast-thumb" style="display:flex;align-items:center;justify-content:center;font-size:20px;" data-path="${pathAttr}" data-type="audio" data-cap="${capJs}" onclick="openPreview(this.dataset.path,this.dataset.type,this.dataset.cap)" title="Click to play audio">🔊</div>`;
+      } else {
+        thumb = `<img class="cast-thumb" src="${mediaUrl(ci.abs_path)}" data-path="${pathAttr}" data-type="image" data-cap="${capJs}" onclick="openPreview(this.dataset.path,this.dataset.type,this.dataset.cap)" title="Click to preview full size" />`;
+      }
+    }
+    html += `<div class="cast-row">
+      ${thumb}
+      <div><div class="row" style="gap:4px;"><span class="tag-badge">${tag}</span>${tokBadge}</div><div class="muted" style="margin-top:4px;overflow:hidden;text-overflow:ellipsis;">${escHtml(ci.filename)} ${dimTxt ? '('+dimTxt+')' : ''}</div></div>
+      <input value="${escHtml(ci.label||'')}" placeholder="Character / Ref Label (e.g. Maya)" onchange="curScene.cast_items[${i}].label=this.value; saveCurrentScene()" />
+      <input value="${escHtml(ci.notes||'')}" placeholder="Appearance / wardrobe notes for Director LLM..." onchange="curScene.cast_items[${i}].notes=this.value; saveCurrentScene()" />
+      <div class="row" style="gap:4px;">
+        ${ci.abs_path ? `<button class="sm" data-path="${pathAttr}" data-type="${escHtml(ci.type || 'image')}" data-cap="${capJs}" onclick="openPreview(this.dataset.path,this.dataset.type,this.dataset.cap)" title="Preview">👁️</button>` : ''}
+        <button class="sm danger" onclick="curScene.cast_items.splice(${i},1); renderCast(); saveCurrentScene()">✕</button>
+      </div>
+    </div>`;
+  });
+  rmods.forEach((rm, i) => {
+    const slotNum = i + 1;
+    const lbl = rm.label || rm.name;
+    html += `<div class="cast-row">
+      <div class="tag-badge" style="text-align:center">RefMod #${slotNum}</div>
+      <div><span class="tag-badge">&lt;RefMod ${slotNum}:${escHtml(lbl)}&gt;</span><div class="muted" style="margin-top:4px;overflow:hidden;text-overflow:ellipsis;">${escHtml(rm.name)}</div></div>
+      <input value="${escHtml(rm.label||'')}" placeholder="Character Label" onchange="curScene.refmods[${i}].label=this.value; renderCast(); saveCurrentScene()" />
+      <div class="row"><input style="flex:1" value="${escHtml(rm.notes||'')}" placeholder="Notes..." onchange="curScene.refmods[${i}].notes=this.value; saveCurrentScene()" /><input type="number" step="0.05" min="0" max="1" style="width:72px" title="RefMod strength (0.0 to 1.0)" value="${Math.min(1, rm.strength ?? 1.0)}" onchange="curScene.refmods[${i}].strength=Math.min(1, Math.max(0, parseFloat(this.value)||1)); saveCurrentScene()" /></div>
+      <button class="sm danger" onclick="curScene.refmods.splice(${i},1); renderCast(); saveCurrentScene()">✕</button>
+    </div>`;
+  });
+  box.innerHTML = html || '<div class="muted">No cast images or RefMods attached yet. Add Cast Image(s)/video, pick from input/, or select a RefMod above (or check "Use refs already saved inside workflow").</div>';
+}
+
+function renderTakes() {
+  const grid = document.getElementById('takesGrid');
+  const takes = curScene.takes || [];
+  const doneCnt = takes.filter(t => t.status === 'done').length;
+  document.getElementById('takesSummary').textContent = `${doneCnt}/${takes.length} rendered`;
+  if (!takes.length) {
+    grid.innerHTML = '<div class="muted">No takes planned yet. Write your brief above and click <strong>✨ Plan Shots (LLM)</strong>.</div>';
+    return;
+  }
+  grid.innerHTML = takes.map((t, i) => {
+    const qcBadge = t.qc ? `<span class="badge ${t.qc.verdict === 'PASS' ? 'pass' : 'fail'}">QC ${escHtml(t.qc.verdict)} ${t.qc.score}/10</span>` : '';
+    const framesHtml = (t.frames && t.frames.length) ? `<div class="frames-strip">${t.frames.map(f => `<figure><img src="${mediaUrl(f.path)}" data-path="${escHtml(f.path)}" data-cap="${escHtml(`Take ${t.index} · ${f.label} (${f.time_s}s)`)}" onclick="openPreview(this.dataset.path,'image',this.dataset.cap)" /><figcaption>${escHtml(f.label)} ${f.time_s}s</figcaption></figure>`).join('')}</div>` : '';
+    const videoHtml = t.video_path ? `<video controls loop src="${mediaUrl(t.video_path)}"></video>` : '';
+    const qcNote = t.qc && t.qc.summary ? `<div class="muted">👁️ <strong>Vision QC:</strong> ${escHtml(t.qc.summary)}</div>` : '';
+    const errNote = t.error ? `<div style="color:var(--red);font-size:12px;">⚠️ ${escHtml(t.error)}</div>` : '';
+    return `<div class="take-card ${escHtml(t.status || '')}">
+      <div class="row" style="justify-content:space-between;">
+        <div class="row">
+          <label class="row" title="Include in Final Stitch"><input type="checkbox" ${t.selected !== false ? 'checked' : ''} onchange="curScene.takes[${i}].selected=this.checked; saveCurrentScene()" /> <strong>Take ${t.index}</strong></label>
+          <span class="badge ${escHtml(t.transition || 'new')}">${escHtml(t.transition || 'new')}</span>
+          ${qcBadge}
+        </div>
+        <div class="row">
+          <button class="sm" onclick="openMetalDraft(curScene.takes[${i}])" ${['new','cut'].includes(t.transition || 'new') ? 'title="Export an independent LTX 2.5 workflow for Apple silicon"' : 'disabled title="H3 continuation needs an AV checkpoint. Export new shots or cuts only."'}>Mac draft</button>
+          <button class="sm" onclick="shootSingleTake(${t.index})" title="Shoot or Re-roll just this take">🔄 ${t.video_path ? 'Re-Roll' : 'Shoot'}</button>
+          <button class="sm danger" onclick="curScene.takes.splice(${i},1); reindexTakes(); renderTakes(); saveCurrentScene()">✕</button>
+        </div>
+      </div>
+      <div class="row">
+        <input style="flex:2" value="${escHtml(t.title||'')}" onchange="curScene.takes[${i}].title=this.value; saveCurrentScene()" />
+        <select style="width:110px" ${i===0?'disabled':''} onchange="curScene.takes[${i}].transition=this.value; renderTakes(); saveCurrentScene()">
+          <option value="new" ${t.transition==='new'?'selected':''}>new</option>
+          <option value="continue" ${t.transition==='continue'?'selected':''}>continue</option>
+          <option value="cut" ${t.transition==='cut'?'selected':''}>cut</option>
+        </select>
+        <input type="number" step="0.5" min="4" max="15" style="width:72px" value="${t.duration || 6}" onchange="curScene.takes[${i}].duration=parseFloat(this.value)||6; saveCurrentScene()" />
+      </div>
+      <input value="${escHtml(t.beat_goal||'')}" placeholder="Beat goal (used by Vision QC)..." onchange="curScene.takes[${i}].beat_goal=this.value; saveCurrentScene()" />
+      <label class="fld">Exact MiniMax H3 Prompt (sent verbatim to Director)
+        <textarea rows="6" onchange="curScene.takes[${i}].prompt=this.value; saveCurrentScene()">${escHtml(t.prompt || '')}</textarea>
+      </label>
+      ${videoHtml}
+      ${framesHtml}
+      ${qcNote}
+      ${errNote}
+    </div>`;
+  }).join('');
+}
+
+function renderFinal() {
+  const card = document.getElementById('finalCard');
+  if (!curScene.stitched_path) { card.classList.add('hidden'); return; }
+  card.classList.remove('hidden');
+  document.getElementById('finalPathLabel').textContent = curScene.stitched_path;
+  document.getElementById('finalVideo').src = mediaUrl(curScene.stitched_path);
+  const b60 = document.getElementById('final60Box');
+  if (curScene.stitched_60fps_path) {
+    b60.classList.remove('hidden');
+    document.getElementById('final60Video').src = mediaUrl(curScene.stitched_60fps_path);
+  } else {
+    b60.classList.add('hidden');
+  }
+}
+
+function reindexTakes() {
+  (curScene.takes || []).forEach((t, i) => { t.index = i + 1; if (i === 0) t.transition = 'new'; });
+}
+
+function addManualTake() {
+  const n = (curScene.takes || []).length;
+  curScene.takes.push({
+    index: n + 1, title: `Take ${n + 1}`, transition: n === 0 ? 'new' : 'continue',
+    duration: parseFloat(document.getElementById('defaultDur').value) || 6,
+    beat_goal: '', prompt: '', status: 'planned', selected: true, frames: [], video_path: '', checkpoint_id: '', qc: null,
+  });
+  renderTakes(); saveCurrentScene();
+}
+
+function collectSceneFields() {
+  if (!curScene) return;
+  curScene.name = document.getElementById('sceneName').value.trim() || curScene.id;
+  curScene.brief = document.getElementById('sceneBrief').value;
+  curScene.system_prompt = document.getElementById('sceneSysPrompt').value;
+  curScene.num_takes = parseInt(document.getElementById('numTakes').value) || 6;
+  curScene.default_duration = parseFloat(document.getElementById('defaultDur').value) || 6;
+  curScene.overlap_frames = parseInt(document.getElementById('overlapFrames').value) || 22;
+  curScene.max_retries = parseInt(document.getElementById('maxRetries').value) || 0;
+  curScene.width_override = parseInt(document.getElementById('widthOv').value) || null;
+  curScene.height_override = parseInt(document.getElementById('heightOv').value) || null;
+  curScene.auto_refine_continuity = document.getElementById('autoRefine').checked;
+  curScene.auto_qc = document.getElementById('autoQc').checked;
+  curScene.use_workflow_refs = document.getElementById('useWfRefs').checked;
+  document.getElementById('castPanel').classList.toggle('hidden', !!curScene.use_workflow_refs);
+}
+
+async function saveCurrentScene(notify = false) {
+  if (!curScene) return;
+  collectSceneFields();
+  await api('/scenes/' + encodeURIComponent(curScene.id), {
+    method: 'PUT', headers: {'Content-Type':'application/json'}, body: JSON.stringify(curScene)
+  });
+  refreshTokenMeter();
+  if (notify) alert('Scene saved!');
+}
+
+async function deleteCurrentScene() {
+  if (!curScene || !confirm(`Delete scene "${curScene.name}"?`)) return;
+  await api('/scenes/' + encodeURIComponent(curScene.id), { method: 'DELETE' });
+  curScene = null;
+  document.getElementById('sceneEditor').classList.add('hidden');
+  document.getElementById('emptyState').classList.remove('hidden');
+  await refreshScenes();
+}
+
+async function addLocalRefs(files) {
+  if (!curScene || !files || !files.length) return;
+  const capPx = parseInt(document.getElementById('localCapPx').value) || 0;
+  for (const file of files) {
+    const fd = new FormData();
+    fd.append('file', file);
+    // Keep full original pixels on disk (cap_short_edge=0) and apply cap non-destructively at encode time!
+    const res = await api('/upload-ref?cap_short_edge=0', { method: 'POST', body: fd });
+    const t = file.type.startsWith('video/') ? 'video' : file.type.startsWith('audio/') ? 'audio' : 'image';
+    curScene.cast_items.push({
+      type: t, filename: res.filename, abs_path: res.abs_path,
+      width: res.width || 0, height: res.height || 0, frames: res.frames || 1, h3_tokens: res.h3_tokens || 0,
+      cap_short_edge: t === 'image' ? capPx : 0,
+      label: file.name.replace(/\.[^.]+$/, ''), notes: '', enabled: true
+    });
+  }
+  document.getElementById('refLocalFileInput').value = '';
+  renderCast(); saveCurrentScene();
+}
+
+function formatKb(kb) {
+  const n = Number(kb || 0);
+  if (!Number.isFinite(n) || n <= 0) return '';
+  return n >= 1024 ? `${(n / 1024).toFixed(1)} MB` : `${Math.round(n)} KB`;
+}
+
+async function openInputPicker() {
+  if (!curScene) return alert('Create or open a scene first.');
+  document.getElementById('inputPickerSearch').value = '';
+  setInputPickerType('all', false);
+  document.getElementById('inputPickerDlg').showModal();
+  await loadInputPickerFiles();
+}
+
+function setInputPickerType(type, rerender = true) {
+  inputPickerType = type;
+  document.querySelectorAll('#inputPickerTypeBar button').forEach(b => {
+    b.classList.toggle('active', b.dataset.type === type);
+  });
+  if (rerender) renderInputPickerGrid();
+}
+
+async function loadInputPickerFiles() {
+  const grid = document.getElementById('inputPickerGrid');
+  document.getElementById('inputPickerCount').textContent = 'Scanning...';
+  grid.innerHTML = '<div class="muted" style="grid-column:1/-1;">Loading ComfyUI input/ files...</div>';
+  try {
+    const data = await api('/input-files');
+    inputPickerFiles = Array.isArray(data.files) ? data.files : [];
+    renderInputPickerGrid();
+  } catch (e) {
+    document.getElementById('inputPickerCount').textContent = 'Error';
+    grid.innerHTML = `<div class="muted" style="grid-column:1/-1; color:var(--red);">Could not list input/: ${escHtml(e.message)}</div>`;
+  }
+}
+
+function renderInputPickerGrid() {
+  const grid = document.getElementById('inputPickerGrid');
+  const q = (document.getElementById('inputPickerSearch').value || '').trim().toLowerCase();
+  const filtered = inputPickerFiles.filter(f => {
+    if (inputPickerType !== 'all' && f.type !== inputPickerType) return false;
+    if (q && !String(f.filename || '').toLowerCase().includes(q)) return false;
+    return true;
+  });
+  document.getElementById('inputPickerCount').textContent = `${filtered.length} / ${inputPickerFiles.length} files`;
+  if (!filtered.length) {
+    grid.innerHTML = `<div class="muted" style="grid-column:1/-1;">${inputPickerFiles.length ? 'No matching files.' : 'No image, video, or audio files found in ComfyUI input/.'}</div>`;
+    return;
+  }
+  const existing = new Set();
+  for (const ci of (curScene?.cast_items || [])) {
+    if (ci.abs_path) existing.add(ci.abs_path);
+    if (ci.filename) existing.add(ci.filename);
+  }
+  grid.innerHTML = filtered.map((f, idx) => {
+    const isAdded = existing.has(f.abs_path) || existing.has(f.filename);
+    const url = f.abs_path ? `${API_BASE}/media?path=${encodeURIComponent(f.abs_path)}` : '';
+    let thumbHtml = `<div class="picker-thumb">📄</div>`;
+    if (f.type === 'image' && url) {
+      thumbHtml = `<img class="picker-thumb" loading="lazy" src="${url}" />`;
+    } else if (f.type === 'video' && url) {
+      thumbHtml = `<video class="picker-thumb" muted preload="metadata" src="${url}"></video>`;
+    } else if (f.type === 'audio') {
+      thumbHtml = `<div class="picker-thumb">🔊</div>`;
+    }
+    return `<div class="picker-card ${isAdded ? 'added' : ''}" data-fname="${escHtml(f.filename)}" onclick="pickInputFile(this)">
+      ${thumbHtml}
+      <div class="picker-fname" title="${escHtml(f.filename)}">${escHtml(f.filename)}</div>
+      <div class="picker-meta">
+        <span class="tag-badge picker-status">${isAdded ? '✓ Added' : escHtml(f.type || 'file')}</span>
+        <span>${formatKb(f.size_kb)}</span>
+      </div>
+    </div>`;
+  }).join('');
+}
+
+async function pickInputFile(cardEl) {
+  if (!curScene || !cardEl || cardEl.dataset.busy === '1') return;
+  const filename = cardEl.dataset.fname;
+  if (!filename) return;
+  cardEl.dataset.busy = '1';
+  const badge = cardEl.querySelector('.picker-status');
+  if (badge) badge.textContent = 'Probing...';
+  try {
+    const probed = await api('/probe-input', {
+      method: 'POST', headers: {'Content-Type':'application/json'},
+      body: JSON.stringify({ filename })
+    });
+    curScene.cast_items = curScene.cast_items || [];
+    const dup = curScene.cast_items.find(
+      c => (probed.abs_path && c.abs_path === probed.abs_path) || (probed.filename && c.filename === probed.filename)
+    );
+    if (dup) {
+      dup.enabled = true;
+      dup.width = probed.width || dup.width || 0;
+      dup.height = probed.height || dup.height || 0;
+      dup.frames = probed.frames || dup.frames || 1;
+      dup.h3_tokens = probed.h3_tokens || dup.h3_tokens || 0;
+    } else {
+      const baseName = String(probed.filename || filename).split(/[\\/]/).pop() || filename;
+      curScene.cast_items.push({
+        type: probed.type || 'image',
+        filename: probed.filename || filename,
+        abs_path: probed.abs_path || '',
+        width: probed.width || 0,
+        height: probed.height || 0,
+        frames: probed.frames || 1,
+        h3_tokens: probed.h3_tokens || 0,
+        label: baseName.replace(/\.[^.]+$/, ''),
+        notes: '',
+        enabled: true
+      });
+    }
+    cardEl.classList.add('added');
+    if (badge) badge.textContent = '✓ Added';
+    renderCast();
+    await saveCurrentScene();
+  } catch (e) {
+    if (badge) badge.textContent = 'Error';
+    alert('Failed to add input file: ' + e.message);
+  } finally {
+    cardEl.dataset.busy = '0';
+  }
+}
+
+async function capAllCastImages() {
+  if (!curScene) return;
+  const capPx = parseInt(document.getElementById('localCapPx').value) || 0;
+  let count = 0;
+  for (const ci of (curScene.cast_items || [])) {
+    if (ci.type === 'image') {
+      ci.cap_short_edge = capPx;
+      count++;
+    }
+  }
+  renderCast(); await saveCurrentScene();
+  const label = capPx > 0 ? `≤${capPx}px` : 'Auto (Canvas / Full Res)';
+  alert(`Updated ${count} cast image(s) non-destructively to ${label} (original files on disk untouched).`);
+}
+
+function addSelectedRefMod() {
+  const name = document.getElementById('refmodPicker').value;
+  if (!name) return;
+  curScene.refmods.push({ name, label: name, notes: '', strength: 1.0, enabled: true });
+  renderCast(); saveCurrentScene();
+}
+
+async function saveAsProfile() {
+  const name = prompt('Cast Profile Name (e.g. Main_Duo):');
+  if (!name) return;
+  await api('/profiles', {
+    method: 'POST', headers: {'Content-Type':'application/json'},
+    body: JSON.stringify({ name, cast_items: curScene.cast_items || [], refmods: curScene.refmods || [] })
+  });
+  await refreshProfiles();
+}
+
+function applyProfile(idx) {
+  if (!curScene) return alert('Create or open a scene first.');
+  const p = profiles[idx];
+  curScene.cast_items = JSON.parse(JSON.stringify(p.cast_items || []));
+  curScene.refmods = JSON.parse(JSON.stringify(p.refmods || []));
+  curScene.use_workflow_refs = false;
+  renderScene(); saveCurrentScene();
+}
+
+async function planScene() {
+  if (!curScene) return;
+  collectSceneFields();
+  const btn = document.getElementById('btnPlan');
+  btn.disabled = true; btn.textContent = '🧠 Planning...';
+  try {
+    curScene = await api(`/scenes/${encodeURIComponent(curScene.id)}/plan`, {
+      method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify(curScene)
+    });
+    renderScene();
+  } catch (e) { alert('Plan failed: ' + e.message); }
+  finally { btn.disabled = false; btn.textContent = '✨ Plan Shots (LLM)'; }
+}
+
+async function shootScene() {
+  if (!curScene) return;
+  await saveCurrentScene();
+  try {
+    await api(`/scenes/${encodeURIComponent(curScene.id)}/shoot`, { method: 'POST', headers: {'Content-Type':'application/json'}, body: '{}' });
+  } catch (e) { alert(e.message); }
+}
+
+async function shootSingleTake(idx) {
+  if (!curScene) return;
+  await saveCurrentScene();
+  try {
+    await api(`/scenes/${encodeURIComponent(curScene.id)}/shoot`, {
+      method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify({ only_take_index: idx })
+    });
+  } catch (e) { alert(e.message); }
+}
+
+async function stopShoot() {
+  await api('/stop', { method: 'POST' });
+}
+
+async function stitchScene() {
+  if (!curScene) return;
+  await saveCurrentScene();
+  try {
+    const res = await api(`/scenes/${encodeURIComponent(curScene.id)}/stitch`, { method: 'POST' });
+    curScene = res.scene;
+    renderFinal();
+    alert('Stitched master saved:\n' + res.stitched_path);
+  } catch (e) { alert('Stitch failed: ' + e.message); }
+}
+
+async function rifeFinal() {
+  if (!curScene || !curScene.stitched_path) return alert('Click Stitch Selected Winners first!');
+  const btn = document.getElementById('btnRife');
+  btn.disabled = true; btn.textContent = '⚡ Streaming 60fps...';
+  try {
+    const res = await api(`/scenes/${encodeURIComponent(curScene.id)}/rife60`, {
+      method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify({ target_fps: 60 })
+    });
+    curScene = res.scene;
+    renderFinal();
+  } catch (e) { alert('Stream RIFE failed: ' + e.message); }
+  finally { btn.disabled = false; btn.textContent = '⚡ 60fps Final (Stream RIFE)'; }
+}
+
+async function runDryRun() {
+  try {
+    const res = await api('/dryrun', { method: 'POST' });
+    alert(`✅ Workflow compiled cleanly!\nKind: ${res.meta?.workflow_kind || 'unknown'}\nActive API nodes: ${res.node_count}\nResolution: ${res.meta?.width}x${res.meta?.height}\nValidation errors: ${(res.errors || []).length}`);
+  } catch (e) { alert('❌ Dry-run error:\n' + e.message); }
+}
+
+async function unloadLlm() {
+  try {
+    const res = await api('/llm/unload', { method: 'POST' });
+    refreshHealth();
+    alert(res.message);
+  } catch (e) { alert('Unload failed: ' + e.message); }
+}
+
+function openSettings() {
+  document.getElementById('cfgComfyUrl').value = config.comfy_url || '';
+  document.getElementById('cfgLlmUrl').value = config.llm_url || '';
+  document.getElementById('cfgLlmKey').value = config.llm_api_key || '';
+  document.getElementById('cfgLlmModel').value = config.llm_model || '';
+  document.getElementById('cfgWfPath').value = config.workflow_path || '';
+  document.getElementById('cfgInDir').value = config.comfy_input_dir || '';
+  document.getElementById('cfgOutDir').value = config.comfy_output_dir || '';
+  document.getElementById('cfgMaxTok').value = config.llm_max_tokens || 8192;
+  document.getElementById('cfgNoThink').checked = config.disable_thinking !== false;
+  document.getElementById('cfgUnload').checked = config.auto_unload_llm !== false;
+  document.getElementById('cfgLlamaServerPath').value = config.llama_server_path || '';
+  document.getElementById('cfgLlamaModelDir').value = config.llama_model_dir || '';
+  document.getElementById('cfgLlamaDevice').value = config.llama_device || 'CUDA0';
+  document.getElementById('cfgCudaLibDir').value = config.cuda_lib_dir || '';
+  document.getElementById('cfgLlamaPort').value = config.llama_port || 8190;
+  document.getElementById('cfgLlamaGgufPath').value = config.llama_gguf_path || '';
+  document.getElementById('cfgLlamaMmprojPath').value = config.llama_mmproj_path || '';
+  document.getElementById('cfgLlamaTemplatePath').value = config.llama_template_path || '';
+  document.getElementById('settingsDlg').showModal();
+}
+
+async function saveSettings() {
+  try {
+    config = await api('/config', {
+      method: 'POST', headers: {'Content-Type':'application/json'},
+      body: JSON.stringify({
+        comfy_url: document.getElementById('cfgComfyUrl').value.trim(),
+        llm_url: document.getElementById('cfgLlmUrl').value.trim(),
+        llm_api_key: document.getElementById('cfgLlmKey').value.trim(),
+        llm_model: document.getElementById('cfgLlmModel').value.trim(),
+        workflow_path: document.getElementById('cfgWfPath').value.trim(),
+        comfy_input_dir: document.getElementById('cfgInDir').value.trim(),
+        comfy_output_dir: document.getElementById('cfgOutDir').value.trim(),
+        llm_max_tokens: parseInt(document.getElementById('cfgMaxTok').value) || 8192,
+        disable_thinking: document.getElementById('cfgNoThink').checked,
+        auto_unload_llm: document.getElementById('cfgUnload').checked,
+        llama_server_path: document.getElementById('cfgLlamaServerPath').value.trim(),
+        llama_model_dir: document.getElementById('cfgLlamaModelDir').value.trim(),
+        llama_device: document.getElementById('cfgLlamaDevice').value.trim() || 'CUDA0',
+        cuda_lib_dir: document.getElementById('cfgCudaLibDir').value.trim(),
+        llama_port: parseInt(document.getElementById('cfgLlamaPort').value) || 8190,
+        llama_gguf_path: document.getElementById('cfgLlamaGgufPath').value.trim(),
+        llama_mmproj_path: document.getElementById('cfgLlamaMmprojPath').value.trim(),
+        llama_template_path: document.getElementById('cfgLlamaTemplatePath').value.trim(),
+      })
+    });
+    renderPresetSwitcher();
+    document.getElementById('settingsDlg').close();
+    refreshHealth();
+  } catch (e) { alert('Save settings failed: ' + e.message); }
+}
+
+async function pollStatus() {
+  try {
+    const s = await api('/status');
+    document.getElementById('statusPhase').textContent = s.phase || 'idle';
+    document.getElementById('statusMsg').textContent = s.message || 'Ready';
+    document.getElementById('statusProg').style.width = Math.round((s.progress || 0) * 100) + '%';
+    const lb = document.getElementById('logBox');
+    lb.textContent = (s.logs || []).join('\n');
+    lb.scrollTop = lb.scrollHeight;
+    document.getElementById('btnStop').classList.toggle('hidden', !s.running);
+    document.getElementById('btnShoot').disabled = !!s.running;
+    if (s.preview_seq && s.preview_seq !== lastPreviewSeq) {
+      lastPreviewSeq = s.preview_seq;
+      lastPreviewMime = s.preview_mime || 'image/jpeg';
+      const url = `${API_BASE}/live-preview?seq=${s.preview_seq}`;
+      document.getElementById('livePreviewWrap').classList.remove('hidden');
+      const imgEl = document.getElementById('livePreviewImg');
+      const vidEl = document.getElementById('livePreviewVid');
+      if (lastPreviewMime.startsWith('video/')) {
+        imgEl.style.display = 'none';
+        vidEl.style.display = 'block';
+        vidEl.src = url;
+        vidEl.play().catch(() => {});
+      } else {
+        vidEl.pause();
+        vidEl.style.display = 'none';
+        imgEl.style.display = 'block';
+        imgEl.src = url;
+      }
+    }
+    if (s.preview_stats) {
+      renderNoiseogram(s.preview_stats);
+    }
+    if ((s.running || lastStatusRunning) && curScene && s.scene_id === curScene.id) {
+      const fresh = await api('/scenes/' + encodeURIComponent(curScene.id));
+      const oldJson = JSON.stringify((curScene.takes||[]).map(t => [t.status, t.video_path, t.qc]));
+      const newJson = JSON.stringify((fresh.takes||[]).map(t => [t.status, t.video_path, t.qc]));
+      if (oldJson !== newJson) {
+        curScene = fresh;
+        renderTakes();
+        renderFinal();
+        refreshScenes();
+      }
+    }
+    lastStatusRunning = !!s.running;
+  } catch (e) {}
+}
+
+init();
+</script>
+</body>
+</html>

@@ -1,0 +1,21 @@
+{
+  "comfy_url": "http://127.0.0.1:8188",
+  "active_preset": "local_llama",
+  "llm_url": "http://127.0.0.1:8190/v1",
+  "llm_api_key": "",
+  "llm_model": "local-vision-model",
+  "auto_unload_llm": true,
+  "disable_thinking": true,
+  "llm_max_tokens": 8192,
+  "llama_server_path": "",
+  "llama_model_dir": "",
+  "llama_gguf_path": "",
+  "llama_mmproj_path": "",
+  "llama_template_path": "",
+  "llama_device": "CUDA0",
+  "cuda_lib_dir": "",
+  "llama_port": 8190,
+  "workflow_path": "",
+  "comfy_input_dir": "",
+  "comfy_output_dir": ""
+}
