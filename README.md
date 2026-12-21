@@ -16,6 +16,43 @@ Built from the ground up for **12 GB & 16 GB consumer GPUs** (RTX 3060 / 4060 Ti
 
 ---
 
+## The Engineering Edge — How Full 1080p/2K H3 Fits on 12 GB & 16 GB GPUs
+
+Stock MiniMax H3 pipelines assume 48–80 GB datacenter cards and regularly spike past 64 GB of system RAM. Crafty Studio stacks seven coordinated optimizations so a single RTX 3060 (12 GB) or RTX 5060 Ti (16 GB) runs full Ref2VA + Audio + Hi-Res Regen + 10-bit 4K finishing without OOMing:
+
+| Stage | Stock / Naive H3 Setup | Crafty Studio Stack | Real-World Win |
+|---|---|---|---|
+| **Text Encoder** | Stock `Qwen3-VL-32B` (`15–32 GB`) | **`Qwen3.5-9B INT8` + Plato's Key Vision (`9.1 GB + 606 MB`)** | ~1/3 the memory & faster prompt/vision encoding mapped cleanly into H3's 32B space *(auto-skips PK if you drop in stock 32B)* |
+| **Diffusion Checkpoint** | Base H3 BF16 (`~60 GB`) or INT8 + separate Turbo/Realism LoRAs (`20+ GB` + patch overhead) | **Fused `w6a8_g32` TriPRISM TurboFusion (`14.97 GB`, 0 required LoRAs)** | Fits dynamic VRAM streaming with minimal PCIe churn, converges in **7–8 steps** (`euler/simple`) or **4–6 steps** (`lcm/beta57`), and pairs with optional **Pure Clean Finish** |
+| **Video VAE** | Full H3 Video VAE FP16 (`~5+ GB`) every run | **Sol Video VAE INT8 (`1.85 GB`)** for generation · **FP16 Video VAE** reserved for one-time `03 RefMod Maker` | ~3× smaller VRAM/RAM footprint during daily runs without sacrificing RefMod master fidelity |
+| **1080p / 2K Latent Upscale** | `3d_conv_v1` (`690 MB`, slower) or bicubic resize *(causes ±16 px ringing halos on 24-ch H3 latents!)* | **Bundled MIT `2d_conv_v1` (`364 MB`, sharpness tier 1)** + non-ringing bilinear fallback | ~2× lighter & faster than 3D Conv, zero bicubic ringing/ghosting, and strict context-manager VRAM unload right before Pass 2 |
+| **Attention & Long-Token Chunking** | Dense PyTorch attention *(OOMs past ~30k tokens on 12–16 GB cards)* | **`ComfyKitchen INT8` + `HeadGroupQKV` auto-chunking + `Spark-Attn (exact_kv_and_rows)` + `Context Windows`** | Automatically slices 50k–120k+ token Ref2VA runs to fit live VRAM while keeping prompt text, audio & visual ref sinks 100% dense |
+| **Lifecycle & Model Offloading** | Text Encoder, LLM, Upscaler, and Video buffers pile up in RAM/VRAM | **Staged offloading + 0-GB Vision-LLM standby** | Vision LLM auto-unloads before ComfyUI queues; `soft_empty_cache()` clears between Pass 1 → Learned Upscaler → Pass 2; optional post-save full VRAM/RAM flush |
+| **4K / 5K & 60 fps Output** | Full-clip float32 RAM buffer *(50+ GB RAM crash at 4K)* | **Zero-RAM streaming RelayVSR 2×, StreamRIFE 60 fps & 10-bit NVENC pipe** | Encodes frame-by-frame straight to 10-bit HEVC/AV1 with exact `0.0 ms` AAC sync at <2 GB RAM |
+
+---
+
+## Recommended ComfyUI Startup Flags
+
+Add these to your ComfyUI launch script (or ComfyUI Desktop → Settings → Extra Server Arguments) for the smoothest 12–16 GB experience:
+
+| Flag | Priority | Why It Helps |
+|---|---|---|
+| `--enable-dynamic-vram` | **Strongly Recommended** | Enables ComfyUI's dynamic weight streaming — essential for running ~15 GB H3 checkpoints + 9 GB TE smoothly on 12–16 GB GPUs |
+| `--use-ck-attention` | **Strongly Recommended** | Activates ComfyKitchen INT8 attention kernels (used by `CraftyH3SamplerEngine`'s default `ComfyKitchen INT8` backend) |
+| `--reserve-vram 0.3` | **Recommended** | Leaves ~300 MB headroom for Windows/desktop compositor & live TAEH3 preview decoding without triggering OOM |
+| `--cache-ram 8` | **Recommended** | Caps ComfyUI's node RAM cache (e.g. `8` GB on a 32 GB system) so model offloading & dynamic VRAM never thrash the pagefile |
+| `--enable-triton-backend` | Optional (Windows/Linux) | Accelerates fused Triton/ComfyKitchen kernels on RTX 30/40/50-series GPUs |
+| `--listen` | Optional | Lets you open ComfyUI / Showrunner Studio from another device on your LAN *(not required for localhost)* |
+| `--cuda-device 0` | Optional (Dual-GPU) | Pins ComfyUI to your primary GPU (e.g. RTX 5060 Ti) while Showrunner Studio's managed `llama-server` strips `CUDA_VISIBLE_DEVICES` automatically so your Vision LLM can run on `CUDA1` (e.g. RTX 3060) |
+
+Example Windows launch line:
+```bash
+python main.py --enable-dynamic-vram --use-ck-attention --reserve-vram 0.3 --cache-ram 8 --enable-triton-backend
+```
+
+---
+
 ## 5-Minute Quick Start
 
 ### 1. Install the Custom Node Pack
