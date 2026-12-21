@@ -808,8 +808,8 @@ class CraftyRefineDesk:
 
         if _resolve_node("CraftyStreamVSRDecode") is None:
             raise RuntimeError(
-                "[CraftyRefineDesk] Install ComfyUI-Crafty-StreamRIFE (CraftyStreamVSRDecode) "
-                "for streaming RelayVSR 2x, or choose another upscaler."
+                "[CraftyRefineDesk] Built-in CraftyStreamVSRDecode node is unavailable — restart ComfyUI "
+                "or verify PyAV ('av') is installed for streaming RelayVSR 2x."
             )
         diffusion = getattr(getattr(relayvsr_model, "model", None), "diffusion_model", None)
         decoder = getattr(relayvsr_vae, "first_stage_model", None)
@@ -865,8 +865,8 @@ class CraftyRefineDesk:
     ) -> tuple[str, float, str]:
         if _resolve_node("CraftyStreamRIFE") is None:
             raise RuntimeError(
-                "[CraftyRefineDesk] StreamRIFE is ON, but ComfyUI-Crafty-StreamRIFE is not installed. "
-                "Install ComfyUI-Crafty-StreamRIFE or set Interp Mode to 'Off (Keep FPS)'."
+                "[CraftyRefineDesk] Built-in CraftyStreamRIFE node is unavailable — restart ComfyUI "
+                "or set Interp Mode to 'Off (Keep FPS)'."
             )
         imodel = rife_model
         if imodel is None:

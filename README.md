@@ -70,12 +70,11 @@ pip install -r crafty-studio/requirements.txt
 ### 2. Minimal Companion Node Packs
 | Pack | Required? | Purpose |
 |---|---|---|
-| `crafty-studio` *(this pack)* | **Required** | All 12 Director, Engine, Preview, LoRA, TE, Refine & Save nodes + Showrunner Studio |
+| `crafty-studio` *(this pack)* | **Required** | All 14 Director, Engine, Preview, LoRA, TE, Refine, Zero-RAM Stream VSR/RIFE & Save nodes + Showrunner Studio |
 | `ComfyUI-H3-HeadGroupQKV` | **Recommended** | Automatic VRAM activation chunking for 12–16 GB GPUs |
 | `comfyui-h3-text-encoders` | Optional | Only if using Qwen3.5-9B + Plato's Key *(skip if using stock Qwen3-VL-32B)* |
 | `ComfyUI-MiniMaxH3Mod` | Optional | For `.safetensors` RefMod identity/style bundles |
 | `comfyui_nvidia_rtx_nodes` | Optional (Windows RTX) | Native 10-bit `RGB10A2` RTX Denoise, Deblur & VSR in `02 Refine` |
-| `ComfyUI-Crafty-StreamRIFE` | Optional | Zero-RAM RelayVSR 2× streaming & 60 fps StreamRIFE in `02 Refine` |
 
 ### 3. Download the Core Models (1-Click Links Included Inside Workflow `01`)
 | Folder (`ComfyUI/models/...`) | Recommended File | Size |
@@ -111,7 +110,7 @@ Drag **`workflows/01 - Crafty H3 Video (Pure Crafty v3.1).json`** into ComfyUI, 
 
 ---
 
-## Native ComfyUI Nodes (12 Nodes)
+## Native ComfyUI Nodes (14 Nodes)
 
 ### `Crafty/Showrunner`
 1. **`CraftyShowrunnerDirector`** — Interactive Director node (`T2VA / REF2VA / FL2VA`, 32× canvas snap, native `24.0 fps` H3 sync lock, per-reference shrink + zero-crop preview, live H3 Token Meter, `💾/📂` preset export/import, Canvas → Full Studio sync, RefMod injection, Continuity Vault).
@@ -128,6 +127,8 @@ Drag **`workflows/01 - Crafty H3 Video (Pure Crafty v3.1).json`** into ComfyUI, 
 10. **`CraftyMediaLoader`** — 10-bit-preserving float32 video/audio loader & Continuity Vault loader with 1-click **A/B Test Range Trim** (`Full / 2s Test / 4s Test`).
 11. **`CraftyRefineDesk`** — Unified 4-stage float32 finishing desk (`Repair → Stabilise → Enhance → Finish`) with `0.000s` bypass when OFF and live interactive Flat Field / Strong Weave split-viewer tuner.
 12. **`CraftyRefNormalizer`** — Zero-crop float32 aspect-preserving H3 reference normalizer (`0.25 MP`, `0.50 MP`, `1.0 MP`, 32 px snap, causal `17k + 5` frame-grid trimming).
+13. **`CraftyStreamVSRDecode`** — Built-in Zero-RAM frame-by-frame RelayVSR Flash VAE decoder streaming 4K/5K directly into 10-bit NVENC with lossless audio muxing.
+14. **`CraftyStreamRIFE`** — Built-in Zero-RAM streaming 4K/5K 48/60 fps+ RIFE 4.26 frame interpolator writing straight to 10-bit NVENC.
 
 ---
 

@@ -245,7 +245,7 @@ def build_civitai_pack(repo_root: pathlib.Path | None = None, version: str = "v3
         "   - `comfyui-h3-text-encoders` *(only if using Qwen3.5-9B + Plato's Key; skip for stock Qwen3-VL-32B)*\n"
         "   - *(Optional)* `ComfyUI-MiniMaxH3Mod` *(for `.safetensors` RefMod bundles)*\n"
         "   - *(Optional, Windows RTX)* `comfyui_nvidia_rtx_nodes` *(10-bit RTX Denoise → Deblur → VSR chain in `02 Refine`)*\n"
-        "   - *(Optional)* `ComfyUI-Crafty-StreamRIFE` *(Zero-RAM RelayVSR 2× streaming & 60 fps StreamRIFE in `02 Refine`)*\n\n"
+        "   - *Built right into `crafty-studio` (no extra pack needed!):* Zero-RAM RelayVSR 2× streaming (`CraftyStreamVSRDecode`) & 60 fps RIFE interpolation (`CraftyStreamRIFE`)!\n\n"
         "## Recommended ComfyUI Startup Flags (12–16 GB GPUs)\n"
         "```bash\n"
         "python main.py --enable-dynamic-vram --use-ck-attention --reserve-vram 0.3 --cache-ram 8 --enable-triton-backend\n"

@@ -9,6 +9,7 @@ from .ref_normalizer import CraftyRefNormalizer
 from .refine_nodes import CraftyMediaLoader, CraftyRefineDesk
 from .sampler_engine import CraftyH3SamplerEngine
 from .seed_node import CraftySeedControl
+from .stream_rife import CraftyStreamRIFE, CraftyStreamVSRDecode
 from .text_encoder_node import CraftyTextEncoderLoader
 from .video_combine import CraftyVideoCombine
 
@@ -25,6 +26,8 @@ NODE_CLASS_MAPPINGS = {
     "CraftyMediaLoader": CraftyMediaLoader,
     "CraftyRefineDesk": CraftyRefineDesk,
     "CraftyRefNormalizer": CraftyRefNormalizer,
+    "CraftyStreamVSRDecode": CraftyStreamVSRDecode,
+    "CraftyStreamRIFE": CraftyStreamRIFE,
 }
 
 NODE_DISPLAY_NAME_MAPPINGS = {
@@ -40,6 +43,8 @@ NODE_DISPLAY_NAME_MAPPINGS = {
     "CraftyMediaLoader": "Crafty Media Loader (10-bit / Vault)",
     "CraftyRefineDesk": "Crafty Refine Desk (Repair · Stabilise · Enhance · Finish)",
     "CraftyRefNormalizer": "Crafty Ref Normalizer (Zero-Crop H3 Budget)",
+    "CraftyStreamVSRDecode": "Crafty Stream VSR Decode (Zero-RAM 4K/5K)",
+    "CraftyStreamRIFE": "Crafty Stream RIFE (Zero-RAM 60fps)",
 }
 
 __all__ = [
@@ -55,6 +60,8 @@ __all__ = [
     "CraftyMediaLoader",
     "CraftyRefineDesk",
     "CraftyRefNormalizer",
+    "CraftyStreamVSRDecode",
+    "CraftyStreamRIFE",
     "NODE_CLASS_MAPPINGS",
     "NODE_DISPLAY_NAME_MAPPINGS",
 ]
