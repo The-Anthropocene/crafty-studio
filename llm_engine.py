@@ -129,16 +129,18 @@ def ensure_managed_llama_running(config: dict[str, Any] | None = None, timeout: 
 
         alias = str((config or {}).get("llm_model") or os.path.splitext(os.path.basename(s["gguf_path"]))[0])
         port = s["port"]
+        ctx_size = int((config or {}).get("llama_ctx_size") or os.environ.get("CRAFTY_LLAMA_CTX", "8192") or 8192)
         _llama_active_port = port
+        # Let llama.cpp's built-in VRAM fitter balance GPU/host layers (avoid forcing -ngl 99, which
+        # disables auto-fit and OOMs on 12 GB display GPUs) and use q8_0 KV cache to halve KV VRAM.
         cmd = [
             s["server_path"],
             "-m", s["gguf_path"],
             "--alias", alias,
             "--device", s["device"],
-            "-ngl", "99",
             "-fa", "on",
-            "-ctk", "f16", "-ctv", "f16",
-            "-c", "12288",
+            "-ctk", "q8_0", "-ctv", "q8_0",
+            "-c", str(ctx_size),
             "-np", "1",
             "--reasoning", "off",
             "--reasoning-budget", "0",
