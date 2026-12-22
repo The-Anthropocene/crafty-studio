@@ -1,3 +1,7 @@
+<p align="center">
+  <img src="assets/crafty_studio_banner.png" alt="Crafty Studio" width="100%" />
+</p>
+
 # Crafty Studio
 
 **Self-contained, minimal-dependency ComfyUI suite for MiniMax H3 video generation, multi-take Vision-LLM directing, lossless AV latent continuity, live TAEH3 step previews, ringing-free 1080p/2K Hi-Res Regen, and 10-bit float32 video finishing.**

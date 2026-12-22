@@ -31,3 +31,7 @@ data/continuity/
 *.jpg
 *.jpeg
 *.webp
+
+# Whitelist deliberate branding assets only
+!assets/*.png
+!assets/*.jpg
