@@ -1,4 +1,4 @@
-"""CraftyRefNormalizer — Pure float32 aspect-preserving reference normalizer for MiniMax H3.
+"""CraftyRefNormalizer: Pure float32 aspect-preserving reference normalizer for MiniMax H3.
 
 Prepares video clips or high-res photos for H3 REF2VA with:
   - Zero cropping (pure aspect-preserving float32 bicubic antialiased resize, snapped to 32px)
@@ -15,8 +15,8 @@ from typing import Any
 import torch
 import torch.nn.functional as F
 
+from ..adapters.minimax_h3 import AUDIO_LATENT_FPS, EncoderView, encoder_size, snap_resolution_32, video_latent_t
 from ..adapters.minimax_h3 import FPS as H3_FPS
-from ..adapters.minimax_h3 import video_latent_t
 
 log = logging.getLogger("CraftyLLMShowrunner")
 
@@ -103,7 +103,7 @@ class CraftyRefNormalizer:
                     ["32", "16"],
                     {
                         "default": "32",
-                        "tooltip": "Spatial multiple snap (32px matches MiniMax H3's exact patch grid).",
+                        "tooltip": "Spatial multiple snap. H3 reads multiples of 32 px, so it would resize a 16 px size once more.",
                     },
                 ),
                 "h3_frame_grid": (
@@ -122,7 +122,7 @@ class CraftyRefNormalizer:
                 ),
             },
             "optional": {
-                "audio": ("AUDIO", {"tooltip": "Optional audio stream — auto-trimmed to match the exact kept frame count."}),
+                "audio": ("AUDIO", {"tooltip": "Optional audio stream, trimmed to match the exact kept frame count."}),
                 "fps": ("FLOAT", {"default": 24.0, "min": 1.0, "max": 240.0, "step": 0.5, "tooltip": "Frame rate used to compute exact synced audio trim length."}),
             },
         }
@@ -171,17 +171,17 @@ class CraftyRefNormalizer:
             if max_samples > 0 and wf.shape[-1] > max_samples:
                 out_audio = {"waveform": wf[..., :max_samples].contiguous(), "sample_rate": sr}
 
-        # Exact H3 token cost estimate for this prepared ref
+        # What this reference adds to every step, counted the way the Director does
+        h3_w, h3_h = snap_resolution_32(nw, nh)
+        lt, looks, sound, long_side, kind = 1, 1, 0, 0, "Image Ref (1f)"
         if keep_t > 1:
             lt = video_latent_t(keep_t)
-            vae_tok = lt * math.ceil(nw / 32) * math.ceil(nh / 32)
-            n_qf = max(1, math.ceil(keep_t / 12.0))
-            vl_tok = n_qf * math.ceil(nw / 28) * math.ceil(nh / 28)
+            looks, long_side = math.ceil(keep_t / 12), EncoderView().clips  # the text encoder sees two small pictures a second
+            sound = 2 * round(keep_t / H3_FPS * AUDIO_LATENT_FPS) if out_audio else 0
             kind = f"Video Ref ({keep_t}f / {lt} lat_t)"
-        else:
-            vae_tok = math.ceil(nw / 32) * math.ceil(nh / 32)
-            vl_tok = math.ceil(nw / 28) * math.ceil(nh / 28)
-            kind = "Image Ref (1f)"
+        seen_w, seen_h = encoder_size(h3_w, h3_h, long_side)
+        vae_tok = lt * (h3_w // 32) * (h3_h // 32) + sound
+        vl_tok = looks * (seen_w // 32) * (seen_h // 32)
         tot_tok = vae_tok + vl_tok
         report = (
             f"{kind} · {orig_w}x{orig_h} -> {nw}x{nh} (0% crop · {snap}px snap) | "

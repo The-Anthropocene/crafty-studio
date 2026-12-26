@@ -1,23 +1,26 @@
-"""Crafty Refine — Unified float32 post-production & finishing nodes.
+"""Crafty Refine: Unified float32 post-production & finishing nodes.
 
 Consolidates Repair (Flat-Field, De-Rope, FaceRefine), Stabilise (cut-aware Deflicker),
 Enhance (RTX 10-bit, RelayVSR 2x Zero-RAM 4K/5K, StreamRIFE 60fps), and Finish
 (Exposure, Contrast, Saturation, Luma Unsharp, Filmic Grain) into two clean House-Style nodes:
 
-  1. CraftyMediaLoader — 10-bit-preserving float32 video/audio loader + Continuity Vault
+  1. CraftyMediaLoader: 10-bit-preserving float32 video/audio loader + Continuity Vault
      checkpoint loader + A/B Test Range trim (test 2s before committing a full 4K 60fps pass).
-  2. CraftyRefineDesk  — Modular 4-stage finishing desk. Every stage starts OFF (0.000s bypass).
+  2. CraftyRefineDesk: Modular 4-stage finishing desk. Every stage starts OFF (0.000s bypass).
      Keeps float32 IMAGE + separate AUDIO until one single final 10-bit NVENC encode (or
      zero-RAM streaming handoff to CraftyVideoCombine when 4K RelayVSR / StreamRIFE runs).
+
+No clip is held in RAM on the way: the loader's IMAGE is still the file, and the desk's is the file plus the steps to do. The work
+happens a few frames at a time while Crafty Video Combine saves them.
 """
 
 from __future__ import annotations
 
-import gc
 import inspect
 import logging
 import os
 import time
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
@@ -26,11 +29,17 @@ import torch.nn.functional as F
 
 from ..continuity_vault import get_default_vault, sanitize_id
 from .refine_kernels import (
+    FramesInParts,
     apply_finish_float32,
     apply_flat_field_float32,
-    apply_temporal_deflicker_float32,
+    deflicker_gains,
+    few,
     load_video_range_float32,
+    measure_flat_field,
+    parts_of,
 )
+from .stage_memory import put_everything_away
+from .video_combine import _forget
 
 log = logging.getLogger("CraftyLLMShowrunner")
 
@@ -210,15 +219,63 @@ def _resolve_face_detector() -> str:
     return "bbox/face_yolov8m.pt"
 
 
-def _flush_vram() -> None:
+class _Film:
+    """A clip on its way through the desk, with the steps it still has to go through.
+
+    They are done when somebody takes the frames, a few at a time. Only the first frame goes ahead: it shows the size that comes
+    out, and a step that cannot work says so here and not while the film is being saved."""
+
+    def __init__(self, images: torch.Tensor):
+        self.images = images
+        self.steps: list[Callable[[torch.Tensor, int], torch.Tensor]] = []
+        self.many = False
+        self._first: torch.Tensor | None = None
+
+    @property
+    def first(self) -> torch.Tensor:
+        if self._first is None:
+            self._first = self.images[[0]][..., :3].float()  # a copy, so that it does not keep the clip in RAM
+        return self._first
+
+    def then(self, step: Callable[[torch.Tensor, int], torch.Tensor], many: bool = False) -> None:
+        """`step` turns a few frames, and the number of the first of them, into new ones. `many` if every call costs extra time."""
+        self._first = step(self.first, 0)
+        self.steps.append(step)
+        self.many |= many
+
+    def frames(self) -> torch.Tensor:
+        """The clip as it comes out, as an IMAGE that is not made yet."""
+        if not self.steps:
+            return self.images
+        steps, images, (height, width) = tuple(self.steps), self.images, self.first.shape[1:3]
+        size = max(1, min(24, 1024 ** 3 // (12 * height * width))) if self.many else few(height, width)
+
+        def make():
+            number = 0
+            for part in parts_of(images, size):
+                count, part = len(part), part[..., :3].float()
+                for step in steps:
+                    part = step(part, number)
+                yield part
+                del part
+                number += count
+
+        return FramesInParts.of(int(images.shape[0]), height, width, make)
+
+    def whole(self) -> torch.Tensor:
+        """All of it in RAM, for the packs that work on a whole clip."""
+        frames = self.frames()
+        return frames.whole() if isinstance(frames, FramesInParts) and frames.pictures is None else frames
+
+
+def _make_room() -> None:
+    """Models of another workflow may still fill the graphics card. ComfyUI does not know that we need some of it."""
     try:
         import comfy.model_management as mm
 
-        mm.unload_all_models()
-        mm.soft_empty_cache()
-    except Exception:
+        mm.free_memory(3 * 1024 ** 3, mm.get_torch_device())
+    except Exception:  # not inside ComfyUI
         pass
-    gc.collect()
 
 
 class CraftyMediaLoader:
@@ -289,7 +346,7 @@ class CraftyMediaLoader:
                         "min": 0.0,
                         "max": 240.0,
                         "step": 0.5,
-                        "tooltip": "0.0 = preserve exact native source FPS (recommended).",
+                        "tooltip": "0.0 = keep the frame rate of the file (recommended). Set 24 for a clip that becomes a reference for H3: it keeps its speed, because only the frames that are due are used.",
                     },
                 ),
             },
@@ -346,32 +403,35 @@ class CraftyMediaLoader:
             if not cid:
                 raise FileNotFoundError(f"[CraftyMediaLoader] No Continuity checkpoints found in session '{sid}'.")
             vid_lat, aud_lat, meta = vault.load_checkpoint(sid, cid, device="cpu")
-            eff_fps = float(force_fps) if float(force_fps or 0.0) > 0.0 else float(meta.get("fps") or 24.0)
+            own_fps = float(meta.get("fps") or 24.0)
+            eff_fps = float(force_fps or 0.0) or own_fps
             images = _invoke_node("VAEDecode", samples={"samples": vid_lat}, vae=video_vae)[0]
             audio = None
             if aud_lat is not None and audio_vae is not None:
                 audio = _invoke_node("VAEDecodeAudio", samples={"samples": aud_lat}, vae=audio_vae)[0]
 
-            # Apply optional A/B range slice in float32
-            s_idx = max(0, int(round(max(0.0, float(start_seconds or 0.0)) * eff_fps)))
-            max_f = int(round(max(0.0, float(duration_seconds or 0.0)) * eff_fps))
-            if s_idx > 0 or max_f > 0:
-                e_idx = (s_idx + max_f) if max_f > 0 else int(images.shape[0])
-                images = images[s_idx:e_idx].contiguous()
-                if isinstance(audio, dict) and audio.get("waveform") is not None:
-                    sr = int(audio.get("sample_rate", 44100))
-                    s_samp = int(round(float(start_seconds or 0.0) * sr))
-                    wf = audio["waveform"]
-                    if max_f > 0:
-                        e_samp = s_samp + int(round((float(images.shape[0]) / max(1.0, eff_fps)) * sr))
-                        wf = wf[..., s_samp:e_samp]
-                    elif s_samp > 0:
-                        wf = wf[..., s_samp:]
-                    audio = {"waveform": wf.contiguous(), "sample_rate": sr}
+            # A take that goes on from another one begins with the end of that one. Its saved film leaves that out, and so does this
+            shared = int(meta.get("overlap_frames") or 0) if str(meta.get("operation")).lower() == "continue" else 0
+            total = int(images.shape[0])
+            shared = shared if shared < total else 0
+            begin = shared + round(max(0.0, float(start_seconds or 0.0)) * own_fps)
+            if begin >= total:
+                raise ValueError(f"[CraftyMediaLoader] {sid}/{cid} is {(total - shared) / own_fps:.2f} s long, so it has nothing at {start_seconds:.2f} s.")
+            seconds = min((total - begin) / own_fps, float(duration_seconds or 0.0) or float("inf"))
+            numbers = [min(total - 1, begin + int(i * own_fps / eff_fps + 1e-6)) for i in range(max(1, round(seconds * eff_fps)))]
+            if numbers != list(range(total)):
+                images = images[numbers]  # copied, so that the rest of the take does not stay in RAM
+            if isinstance(audio, dict) and audio.get("waveform") is not None:
+                sr = int(audio.get("sample_rate", 44100))
+                wf = audio["waveform"][..., round(begin / own_fps * sr):]
+                if duration_seconds:
+                    wf = wf[..., :round(seconds * sr)]
+                audio = {"waveform": wf.clone(), "sample_rate": sr}
 
             info = (
                 f"Vault {sid}/{cid} · {images.shape[2]}x{images.shape[1]} · "
                 f"{images.shape[0]}f @ {eff_fps:.3g}fps · float32 · audio={'yes' if audio else 'no'}"
+                + (f" · without the {shared} frames of the take before" if shared else "")
             )
             log.info(f"[CraftyMediaLoader] {info}")
             return (images.float(), audio, eff_fps, f"vault://{sid}/{cid}", info)
@@ -396,7 +456,7 @@ class CraftyMediaLoader:
         info = (
             f"{os.path.basename(resolved)}{rng_tag} · {meta['width']}x{meta['height']} · "
             f"{meta['frames']}f @ {eff_fps:.3g}fps · {meta['bit_depth']}-bit→float32 · "
-            f"audio={'yes' if meta['has_audio'] else 'no'}"
+            f"audio={'yes' if meta['has_audio'] else 'CANNOT BE READ' if meta['unread_audio'] else 'no'}"
         )
         log.info(f"[CraftyMediaLoader] {info}")
         return (images, audio, eff_fps, resolved, info)
@@ -458,16 +518,16 @@ class CraftyRefineDesk:
                 "seed": ("INT", {"default": 42, "min": 0, "max": 2**50, "tooltip": "Seed for deterministic film grain, De-Rope, FaceRefine, and RelayVSR sampling."}),
             },
             "optional": {
-                "audio": ("AUDIO", {"tooltip": "Original audio stream — kept completely separate and sync-locked all the way to final encode."}),
-                "h3_model": ("MODEL", {"tooltip": "Optional H3 Diffusion Model — only needed if De-Rope or FaceRefine is turned ON."}),
-                "h3_clip": ("CLIP", {"tooltip": "Optional Crafty Text Encoder (+ Plato's Key) — only needed if De-Rope or FaceRefine is turned ON."}),
-                "h3_video_vae": ("VAE", {"tooltip": "Optional H3 Video VAE (Sol VAE) — only needed if De-Rope or FaceRefine is turned ON."}),
-                "h3_audio_vae": ("VAE", {"tooltip": "Optional H3 Audio VAE — only needed if De-Rope audio smear is desired."}),
+                "audio": ("AUDIO", {"tooltip": "Original audio stream, kept completely separate and sync-locked all the way to final encode."}),
+                "h3_model": ("MODEL", {"tooltip": "Optional H3 Diffusion Model, only needed if De-Rope or FaceRefine is turned ON."}),
+                "h3_clip": ("CLIP", {"tooltip": "Optional Crafty Text Encoder (+ Plato's Key), only needed if De-Rope or FaceRefine is turned ON."}),
+                "h3_video_vae": ("VAE", {"tooltip": "Optional H3 Video VAE (Sol VAE), only needed if De-Rope or FaceRefine is turned ON."}),
+                "h3_audio_vae": ("VAE", {"tooltip": "Optional H3 Audio VAE, only needed if De-Rope audio smear is desired."}),
                 "face_ref_1": ("IMAGE", {"tooltip": "Optional character headshot for FaceRefine (<Picture 1>)."}),
                 "face_ref_2": ("IMAGE", {"tooltip": "Optional second reference angle for FaceRefine (<Picture 2>)."}),
-                "relayvsr_model": ("MODEL", {"tooltip": "Optional RelayVSR 2x UNET — only needed when Upscaler = RelayVSR 2x."}),
-                "relayvsr_vae": ("VAE", {"tooltip": "Optional RelayVSR Flash VAE — only needed when Upscaler = RelayVSR 2x."}),
-                "rife_model": ("INTERP_MODEL", {"tooltip": "Optional RIFE 4.26 model — auto-loads rife_v4.26.safetensors if left unconnected."}),
+                "relayvsr_model": ("MODEL", {"tooltip": "Optional RelayVSR 2x UNET, only needed when Upscaler = RelayVSR 2x."}),
+                "relayvsr_vae": ("VAE", {"tooltip": "Optional RelayVSR Flash VAE, only needed when Upscaler = RelayVSR 2x."}),
+                "rife_model": ("INTERP_MODEL", {"tooltip": "Optional RIFE 4.26 model. Without one, rife_v4.26.safetensors is loaded."}),
                 "flat_field_mode": (FLAT_FIELD_MODES, {"default": FLAT_FIELD_MODES[0], "tooltip": "Flat-Field algorithm (pure float32 port of flat-field-corrector):\n• Guided = log-space luma/chroma flat-field for static vignette & overlays\n• Fine Weave FFT = off-axis 2D rFFT periodic mesh/weave notch + Sobel detail preserve\n• Hybrid Mesh = both combined"}),
                 "flat_field_detail_preserve": ("FLOAT", {"default": 0.35, "min": 0.0, "max": 1.0, "step": 0.05, "tooltip": "Edge-aware Sobel detail restoration after FFT notching (0.35 recommended)."}),
                 "flat_field_preview": ("BOOLEAN", {"default": False, "tooltip": "Capture a few frames and pause this branch for tuning. Other branches may still run."}),
@@ -508,7 +568,7 @@ class CraftyRefineDesk:
             )
         if h3_model is None or h3_clip is None or h3_video_vae is None:
             raise RuntimeError(
-                "[CraftyRefineDesk] De-Rope is ON — connect optional h3_model, h3_clip, and h3_video_vae "
+                "[CraftyRefineDesk] De-Rope is ON. Connect the optional h3_model, h3_clip, and h3_video_vae "
                 "(or turn De-Rope OFF)."
             )
 
@@ -551,7 +611,6 @@ class CraftyRefineDesk:
         smear_res = _invoke_node("H3TimeSmear", images=seg_imgs, dilation=4, hold_map=seg_hm, expand_to_end=True, fps=fps)
         smeared_imgs, hm_used, smear_len = smear_res[0], smear_res[1], int(smear_res[2])
 
-        vid_lat = _invoke_node("VAEEncode", pixels=smeared_imgs, vae=h3_video_vae)[0]
         cond_out = _invoke_node(
             "MiniMaxH3ImageToVideo",
             clip=h3_clip,
@@ -581,14 +640,18 @@ class CraftyRefineDesk:
 
         if _resolve_node("H3InjectVideoLatent") is not None:
             init_lat = _invoke_node("H3InjectVideoLatent", av_latent=base_lat, images=smeared_imgs, vae=h3_video_vae)[0]
-        else:
-            init_lat = vid_lat
+        else:  # H3 always samples picture and sound together, so the picture goes next to the empty sound
+            init_lat = _invoke_node(
+                "LTXVConcatAVLatent",
+                video_latent=_invoke_node("VAEEncode", pixels=smeared_imgs, vae=h3_video_vae)[0],
+                audio_latent=_invoke_node("LTXVSeparateAVLatent", av_latent=base_lat)[1],
+            )[0]
 
         sigmas = _invoke_node(
             "BasicScheduler",
             model=patched_m,
             scheduler="simple",
-            steps=8,
+            steps=max(1, round(8 * float(strength))),  # the last part of the 8 steps. BasicScheduler would fit 8 into it
             denoise=float(strength),
         )[0]
         sampler = _invoke_node("KSamplerSelect", sampler_name="euler")[0]
@@ -643,7 +706,7 @@ class CraftyRefineDesk:
             )
         if h3_model is None or h3_clip is None or h3_video_vae is None or face_ref_1 is None:
             raise RuntimeError(
-                "[CraftyRefineDesk] FaceRefine is ON — connect optional h3_model, h3_clip, h3_video_vae, "
+                "[CraftyRefineDesk] FaceRefine is ON. Connect the optional h3_model, h3_clip, h3_video_vae, "
                 "and face_ref_1 headshot (or turn FaceRefine OFF)."
             )
 
@@ -755,11 +818,6 @@ class CraftyRefineDesk:
         quality: str,
         strength: float,
     ) -> tuple[torch.Tensor, str]:
-        if _resolve_node("RTXVideoSuperResolution") is None:
-            raise RuntimeError(
-                "[CraftyRefineDesk] RTX effects require an NVIDIA RTX GPU and RTXVideoSuperResolution. "
-                "Set both RTX cleanup strengths to zero and choose Off or Lanczos to bypass RTX."
-            )
         eff_q = quality
         eff_scale = float(scale)
         if mode == "RTX Denoise (1.0x)":
@@ -782,6 +840,28 @@ class CraftyRefineDesk:
         )[0]
         return out.float(), f"RTX-10bit({eff_q}, {eff_scale:.2f}x, str={strength:.2f})"
 
+    @staticmethod
+    def _check_relayvsr(relayvsr_model: Any, relayvsr_vae: Any) -> None:
+        if _resolve_node("RelayVSRConditioning") is None:
+            raise RuntimeError(
+                "[CraftyRefineDesk] RelayVSR 2x selected, but ComfyUI's RelayVSRConditioning node is unavailable."
+            )
+        if relayvsr_model is None or relayvsr_vae is None:
+            raise RuntimeError(
+                "[CraftyRefineDesk] In 02, unmute both RelayVSR loaders (Ctrl+M). Connect the x2 model "
+                "to relayvsr_model and the matching x2 Flash decoder to relayvsr_vae. RTX scale is unused."
+            )
+        if _resolve_node("CraftyStreamVSRDecode") is None:
+            raise RuntimeError(
+                "[CraftyRefineDesk] Built-in CraftyStreamVSRDecode node is unavailable. Restart ComfyUI "
+                "or verify PyAV ('av') is installed for streaming RelayVSR 2x."
+            )
+        diffusion = getattr(getattr(relayvsr_model, "model", None), "diffusion_model", None)
+        decoder = getattr(relayvsr_vae, "first_stage_model", None)
+        for part in (getattr(diffusion, "lq_proj_in", None), decoder):
+            if getattr(part, "upscale_factor", 2) != 2:
+                raise ValueError("RelayVSR 2x needs matching x2 model and Flash VAE weights. RTX scale is unused.")
+
     def _run_relayvsr_stream(
         self,
         images: torch.Tensor,
@@ -794,29 +874,9 @@ class CraftyRefineDesk:
         seed: int,
         relayvsr_model: Any,
         relayvsr_vae: Any,
+        finish: Callable[[torch.Tensor, int], torch.Tensor] | None,
     ) -> tuple[str, str]:
         conditioner = _resolve_node("RelayVSRConditioning")
-        if conditioner is None:
-            raise RuntimeError(
-                "[CraftyRefineDesk] RelayVSR 2x selected, but ComfyUI's RelayVSRConditioning node is unavailable."
-            )
-        if relayvsr_model is None or relayvsr_vae is None:
-            raise RuntimeError(
-                "[CraftyRefineDesk] In 02, unmute both RelayVSR loaders (Ctrl+M). Connect the x2 model "
-                "to relayvsr_model and the matching x2 Flash decoder to relayvsr_vae. RTX scale is unused."
-            )
-
-        if _resolve_node("CraftyStreamVSRDecode") is None:
-            raise RuntimeError(
-                "[CraftyRefineDesk] Built-in CraftyStreamVSRDecode node is unavailable — restart ComfyUI "
-                "or verify PyAV ('av') is installed for streaming RelayVSR 2x."
-            )
-        diffusion = getattr(getattr(relayvsr_model, "model", None), "diffusion_model", None)
-        decoder = getattr(relayvsr_vae, "first_stage_model", None)
-        for part in (getattr(diffusion, "lq_proj_in", None), decoder):
-            if getattr(part, "upscale_factor", 2) != 2:
-                raise ValueError("RelayVSR 2x needs matching x2 model and Flash VAE weights. RTX scale is unused.")
-
         # Older ComfyUI versions accepted only images. Current versions derive stride from model.
         fn = getattr(conditioner, "execute", None) or getattr(conditioner, conditioner.FUNCTION)
         params = inspect.signature(fn).parameters
@@ -850,30 +910,39 @@ class CraftyRefineDesk:
             filename_prefix=prefix,
             unload_models_first=True,
             audio=audio,
+            **({"finish": finish} if finish else {}),
         )[0]
         return str(out_path), f"RelayVSR-2x-Stream(10-bit, detail={detail:.2f})"
+
+    @staticmethod
+    def _load_rife() -> Any:
+        if _resolve_node("CraftyStreamRIFE") is None:
+            raise RuntimeError(
+                "[CraftyRefineDesk] Built-in CraftyStreamRIFE node is unavailable. Restart ComfyUI "
+                "or set Interp Mode to 'Off (Keep FPS)'."
+            )
+        if _resolve_node("FrameInterpolationModelLoader") is None:
+            raise RuntimeError("[CraftyRefineDesk] FrameInterpolationModelLoader not available; connect rife_model.")
+        try:
+            return _invoke_node("FrameInterpolationModelLoader", model_name="rife_v4.26.safetensors")[0]
+        except Exception as exc:
+            raise RuntimeError(
+                "[CraftyRefineDesk] StreamRIFE needs rife_v4.26.safetensors in ComfyUI/models/frame_interpolation "
+                f"(or a model connected to rife_model): {exc}"
+            ) from exc
 
     def _run_stream_rife(
         self,
         video_path: str,
+        fps: float,
         interp_mode: str,
         codec: str,
         quality: int,
         prefix: str,
         rife_model: Any,
         keep_audio: bool,
+        finish: Callable[[torch.Tensor, int], torch.Tensor] | None,
     ) -> tuple[str, float, str]:
-        if _resolve_node("CraftyStreamRIFE") is None:
-            raise RuntimeError(
-                "[CraftyRefineDesk] Built-in CraftyStreamRIFE node is unavailable — restart ComfyUI "
-                "or set Interp Mode to 'Off (Keep FPS)'."
-            )
-        imodel = rife_model
-        if imodel is None:
-            if _resolve_node("FrameInterpolationModelLoader") is None:
-                raise RuntimeError("[CraftyRefineDesk] FrameInterpolationModelLoader not available; connect rife_model.")
-            imodel = _invoke_node("FrameInterpolationModelLoader", model_name="rife_v4.26.safetensors")[0]
-
         rife_codec = "AV1 (10-bit NVENC · RTX 40/50)" if codec.startswith("AV1") else codec
         if interp_mode == "StreamRIFE 60fps":
             r_mode, t_fps, mult = "Target FPS (Exact · e.g. 60fps)", 60.0, 2
@@ -884,7 +953,7 @@ class CraftyRefineDesk:
 
         out_path = _invoke_node(
             "CraftyStreamRIFE",
-            interp_model=imodel,
+            interp_model=rife_model,
             mode=r_mode,
             target_fps=t_fps,
             multiplier=mult,
@@ -895,8 +964,10 @@ class CraftyRefineDesk:
             tile_mode="auto",
             unload_models_first=True,
             direct_video_path=video_path,
+            **({"finish": finish} if finish else {}),
         )[0]
-        return str(out_path), (t_fps if r_mode.startswith("Target") else 48.0), f"StreamRIFE({interp_mode})"
+        # A film that is faster already stays as it is
+        return str(out_path), (max(fps, t_fps) if r_mode.startswith("Target") else fps * mult), f"StreamRIFE({interp_mode})"
 
     def refine(
         self,
@@ -964,16 +1035,32 @@ class CraftyRefineDesk:
             return {"ui": {"crafty_refine_preview": [meta]},
                     "result": (ExecutionBlocker(None),) * len(self.RETURN_TYPES)}
 
-        cur = images.float()
-        cur_audio = audio
+        film = _Film(images)
         out_fps = float(fps or 24.0)
         streamed_path = ""
         steps_ran: list[str] = []
+        has_sound = bool(isinstance(audio, dict) and audio.get("waveform") is not None and audio["waveform"].numel() > 0)
+        wants_relay = (upscaler == "RelayVSR 2x (Zero-RAM 4K/5K)")
+        wants_rife = (interp_mode != "Off (Keep FPS)")
+
+        # What is missing has to be said now and not after half an hour of work
+        if (upscaler.startswith("RTX") or rtx_denoise > 0 or rtx_deblur > 0) and _resolve_node("RTXVideoSuperResolution") is None:
+            raise RuntimeError(
+                "[CraftyRefineDesk] RTX effects require an NVIDIA RTX GPU and RTXVideoSuperResolution. "
+                "Set both RTX cleanup strengths to zero and choose Off or Lanczos to bypass RTX."
+            )
+        if wants_relay:
+            self._check_relayvsr(relayvsr_model, relayvsr_vae)
+        if wants_rife and rife_model is None:
+            rife_model = self._load_rife()
 
         # ── STAGE 1 · REPAIR (float32, before tracking/upscaling) ───────────
+        if enable_flat_field or enable_deflicker or enable_finish or upscaler == "Lanczos":
+            _make_room()
         if enable_flat_field and float(flat_field_strength) > 1e-4:
-            cur = apply_flat_field_float32(
-                cur,
+            shot = measure_flat_field(film.frames())
+            film.then(lambda part, _first: apply_flat_field_float32(
+                part,
                 strength=flat_field_strength,
                 blur_radius=flat_field_radius,
                 mode=flat_field_mode,
@@ -981,7 +1068,8 @@ class CraftyRefineDesk:
                 notch_width=flat_field_notch_width,
                 notch_depth=flat_field_notch_depth,
                 fine_mesh=flat_field_fine_mesh,
-            )
+                _calibration=shot,
+            ))
             repair = f"{flat_field_mode.split(' ')[0]}, str={flat_field_strength:.2f}"
             if not flat_field_mode.startswith("Fine"):
                 repair += f", r={flat_field_radius}"
@@ -992,73 +1080,78 @@ class CraftyRefineDesk:
             steps_ran.append(f"FlatField({repair})")
 
         if enable_derope:
-            cur, cur_audio, tag = self._run_derope(
-                cur, cur_audio, out_fps, derope_start_s, derope_end_s, derope_strength,
+            repaired, audio, tag = self._run_derope(
+                film.whole(), audio, out_fps, derope_start_s, derope_end_s, derope_strength,
                 derope_prompt, seed, h3_model, h3_clip, h3_video_vae, h3_audio_vae,
             )
+            film = _Film(repaired)
             steps_ran.append(tag)
 
         if enable_face_refine:
-            cur, tag = self._run_face_refine(
-                cur, out_fps, face_denoise, face_crop_size, face_prompt, seed,
+            repaired, tag = self._run_face_refine(
+                film.whole(), out_fps, face_denoise, face_crop_size, face_prompt, seed,
                 h3_model, h3_clip, h3_video_vae, h3_audio_vae, face_ref_1, face_ref_2,
             )
+            film = _Film(repaired)
             steps_ran.append(tag)
 
+        if enable_derope or enable_face_refine:
+            put_everything_away()  # H3 and its text encoder. The rest needs the card and the RAM for the film
+
         # ── STAGE 2 · STABILISE (float32, cut-aware) ────────────────────────
-        if enable_deflicker and float(deflicker_strength) > 1e-4:
-            cur, n_cuts = apply_temporal_deflicker_float32(
-                cur, strength=deflicker_strength, window=deflicker_window, cut_threshold=cut_threshold
-            )
+        if enable_deflicker and float(deflicker_strength) > 1e-4 and images.shape[0] > 2:
+            gains, n_cuts = deflicker_gains(film.frames(), deflicker_strength, deflicker_window, cut_threshold)
+            film.then(lambda part, first: (part * gains[first:first + len(part)]).clamp_(0.0, 1.0))
             steps_ran.append(f"Deflicker(str={deflicker_strength:.2f}, win={deflicker_window}, cuts={n_cuts})")
 
         # ── STAGE 3 · ENHANCE (Upscale) & STAGE 4 · FINISH ──────────────────
-        wants_relay = (upscaler == "RelayVSR 2x (Zero-RAM 4K/5K)")
-        wants_rife = (interp_mode != "Off (Keep FPS)")
+        def rtx(mode: str, scale: float, quality: str, strength: float) -> None:
+            tags = []
+
+            def effect(part: torch.Tensor, _first: int) -> torch.Tensor:
+                part, tag = self._run_rtx(part, mode, scale, quality, strength)
+                tags.append(tag)
+                return part
+
+            film.then(effect, many=True)  # the effect is loaded anew for every call
+            steps_ran.append(tags[0])
 
         # Each backend receives the previous IMAGE tensor. No video encode between RTX passes.
         # Legacy standalone choices supply their own strength and quality for that step.
         for mode, strength in (("RTX Denoise (1.0x)", rtx_denoise), ("RTX Deblur (1.0x)", rtx_deblur)):
             legacy = upscaler == mode
             if legacy or strength > 0:
-                cur, tag = self._run_rtx(cur, mode, 1.0, rtx_quality if legacy else "",
-                                         rtx_strength if legacy else strength)
-                steps_ran.append(tag)
+                rtx(mode, 1.0, rtx_quality if legacy else "", rtx_strength if legacy else strength)
 
+        look = dict(sharpen=sharpen, exposure_ev=exposure_ev, contrast=contrast,
+                    saturation=saturation, film_grain=film_grain, grain_seed=seed)
+
+        def finish(part: torch.Tensor, first: int) -> torch.Tensor:
+            return apply_finish_float32(part, first_frame=first, **look)
+
+        # Dead last whatever runs. RelayVSR would take grain for detail, and smoothing mixes the grain of two frames,
+        # so that it comes and goes. Both therefore do the finish themselves, on each picture they are about to encode
+        finish_there = finish if enable_finish else None
         if wants_relay:
-            # Apply float32 color/unsharp/grain cleanly BEFORE 4K streaming decode (avoids 50GB 4K RAM buffer!)
-            if enable_finish:
-                cur = apply_finish_float32(
-                    cur, sharpen=sharpen, exposure_ev=exposure_ev, contrast=contrast,
-                    saturation=saturation, film_grain=film_grain, grain_seed=seed,
-                )
-                steps_ran.append("Finish(pre-stream float32)")
             streamed_path, tag = self._run_relayvsr_stream(
-                cur, cur_audio, out_fps, rtx_strength, stream_codec, stream_quality,
+                film.frames(), audio, out_fps, rtx_strength, stream_codec, stream_quality,
                 stream_prefix + ("_24fps_tmp" if wants_rife else ""), seed, relayvsr_model, relayvsr_vae,
+                None if wants_rife else finish_there,
             )
             steps_ran.append(tag)
         else:
             if upscaler == "RTX VSR (10-bit)":
-                cur, tag = self._run_rtx(cur, upscaler, upscale_factor, rtx_quality, rtx_strength)
-                steps_ran.append(tag)
+                rtx(upscaler, upscale_factor, rtx_quality, rtx_strength)
             elif upscaler == "Lanczos" and abs(float(upscale_factor) - 1.0) > 1e-3:
-                nw = max(16, int(round(int(cur.shape[2]) * float(upscale_factor) / 2.0)) * 2)
-                nh = max(16, int(round(int(cur.shape[1]) * float(upscale_factor) / 2.0)) * 2)
-                bchw = cur[..., :3].movedim(-1, 1)
-                up = F.interpolate(bchw, size=(nh, nw), mode="bicubic", align_corners=False, antialias=True)
-                cur = up.movedim(1, -1).clamp(0.0, 1.0).contiguous()
+                nw = max(16, int(round(int(images.shape[2]) * float(upscale_factor) / 2.0)) * 2)
+                nh = max(16, int(round(int(images.shape[1]) * float(upscale_factor) / 2.0)) * 2)
+                film.then(lambda part, _first: F.interpolate(
+                    part.movedim(-1, 1), size=(nh, nw), mode="bicubic", align_corners=False, antialias=True,
+                ).movedim(1, -1).clamp(0.0, 1.0))
                 steps_ran.append(f"BicubicAA({nw}x{nh})")
 
-            # Apply float32 Finish DEAD LAST (after upscale, before final single 10-bit encode!)
-            if enable_finish:
-                cur = apply_finish_float32(
-                    cur, sharpen=sharpen, exposure_ev=exposure_ev, contrast=contrast,
-                    saturation=saturation, film_grain=film_grain, grain_seed=seed,
-                )
-                steps_ran.append(
-                    f"Finish(sh={sharpen:.2f}, ev={exposure_ev:+.2f}, ct={contrast:.2f}, sat={saturation:.2f}, grain={film_grain:.3f})"
-                )
+            if enable_finish and not wants_rife:
+                film.then(finish)
 
         # If StreamRIFE is requested without RelayVSR, encode one lossless/near-lossless 10-bit intermediate
         # and stream through RIFE 4.26 so RAM stays tiny even at 4K 60fps!
@@ -1067,35 +1160,37 @@ class CraftyRefineDesk:
                 from .video_combine import CraftyVideoCombine
 
                 tmp_res = CraftyVideoCombine().combine(
-                    images=cur,
+                    images=film.frames(),
                     frame_rate=out_fps,
                     codec=stream_codec,
                     quality=min(10, int(stream_quality)),
                     filename_prefix=stream_prefix + "_pre_rife",
                     save_first_frame=False,
                     save_last_frame=False,
-                    audio=cur_audio,
+                    audio=audio,
                     unload_after_save=True,
                 )
                 streamed_path = tmp_res["result"][0]
-            has_aud = bool(isinstance(cur_audio, dict) and cur_audio.get("waveform") is not None and cur_audio["waveform"].numel() > 0)
+            before = streamed_path
             streamed_path, out_fps, tag = self._run_stream_rife(
-                streamed_path, interp_mode, stream_codec, stream_quality, stream_prefix, rife_model, has_aud
+                before, out_fps, interp_mode, stream_codec, stream_quality, stream_prefix, rife_model, has_sound, finish_there
             )
+            _forget(before)  # only now that the smooth film exists. Until then it is all there is
             steps_ran.append(tag)
-            # Return a lightweight 1-frame thumbnail so downstream CraftyVideoCombine skips 4K RAM bloat
-            out_images = cur[:1].contiguous()
-        elif streamed_path:
-            out_images = cur[:1].contiguous()
-        else:
-            out_images = cur
+        if enable_finish:
+            steps_ran.append(
+                f"Finish(sh={sharpen:.2f}, ev={exposure_ev:+.2f}, ct={contrast:.2f}, sat={saturation:.2f}, grain={film_grain:.3f})"
+            )
+        # The film is on disk already: one frame stands in for it, and Crafty Video Combine passes the file on
+        out_images = film.first if streamed_path else film.frames()
 
         elapsed = time.perf_counter() - t0
         chain_str = " -> ".join(steps_ran) if steps_ran else "Bypass (0.000s untouched)"
         report = (
             f"Crafty Refine ({elapsed:.2f}s) | {chain_str} | "
             f"out={out_images.shape[2]}x{out_images.shape[1]} @ {out_fps:.3g}fps"
-            + (f" | streamed={os.path.basename(streamed_path)}" if streamed_path else " | float32->CraftyVideoCombine")
+            + (f" | streamed={os.path.basename(streamed_path)}" if streamed_path
+               else " | done frame by frame while Crafty Video Combine saves" if film.steps else " | float32->CraftyVideoCombine")
         )
         log.info(f"[CraftyRefineDesk] {report}")
-        return (out_images, cur_audio, out_fps, streamed_path, report)
+        return (out_images, audio, out_fps, streamed_path, report)

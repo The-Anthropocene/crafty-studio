@@ -23,7 +23,7 @@
       "title": "Start Here · Video Ref Prep Guide",
       "properties": {},
       "widgets_values": [
-        "# Crafty Video Ref Prep — Pure Crafty v3.1\n\nPrepares raw video clips (or oversized photos) into **lean, H3-token-friendly reference clips** ready to drop straight into **`01 - Crafty H3 Video`** (`REF2VA`).\n\n### Why Prep Video Refs First?\nRaw 1080p/4K clips burn **40,000–90,000+ H3 tokens** on their own (making every step 5× slower!). Trimming to H3's exact causal grid (`56f = 2.3s`) and normalizing to **`0.25 MP` (~640×384, 0% crop, 32px snap)** keeps motion & identity razor-sharp for only **~11k H3 tokens**!\n\n### Left-to-Right Flow (Zero DaSiWa / VHS / Easy-Use)\n1. **Source & Trim (`Crafty Media Loader`)** — Pick any clip from `output/` or `input/`. Defaults to a `2.4s` window @ `24 fps` (adjust `Start (s)` to grab the cleanest motion beat).\n2. **Optional Source Cleanup (`Crafty Refine Desk`)** — All stages OFF (`0.000s` bypass) for clean sources! For compressed/noisy potato footage, flip **RTX Denoise / Deblur (10-bit)** or **Flat-Field** ON.\n3. **Zero-Crop H3 Normalizer (`Crafty Ref Normalizer`)** — Downscales cleanly with **0% crop** to exact 32px multiples (`0.25 MP` Fast or `0.50 MP` HQ) and snaps length + audio cleanly to H3's `17k + 5` grid (`56f`, `73f`, `90f`, `124f`).\n4. **Save Video (`10-bit NVENC`)** — Saves into `ComfyUI/output/Crafty/RefPrep/` with inline preview.\n\n*(Need to cap a giant 4K+ camera photo? Unmute `Ctrl+M` the optional **Image Ref Cap** row at the bottom!)*\n"
+        "# Crafty Video Ref Prep · Pure Crafty v3.1\n\nCuts, cleans and shrinks a clip into a **small reference** for **`01 - Crafty H3 Video`** (`REF2VA`) or the Showrunner.\n\n### When Do You Need It?\nTo start in the middle of a clip, or to clean up a bad one. Otherwise add the clip to the cast as it is: in the Showrunner each clip has its own size and length, and it plays at its own speed.\n\nA 6 second clip at full size costs H3 about **45,000 tokens**, as many as the take itself, and every step then takes about four times as long. The 56 frames (2.3 s) that this workflow makes at **`0.25 MP`** (672 x 384 for 16:9) cost about **5,200**. That is enough for movement. For a face or clothes, add a photo too.\n\n### Left-to-Right Flow (Zero DaSiWa / VHS / Easy-Use)\n1. **Source & Trim (`Crafty Media Loader`):** Pick any clip from `output/` or `input/`. It takes `2.4s` at `24 fps`, and a clip filmed at 30 or 60 fps keeps its speed. Choose the moment with `Start (s)`.\n2. **Optional Source Cleanup (`Crafty Refine Desk`):** All stages OFF (`0.000s` bypass) for clean sources. For compressed or noisy footage turn **RTX Denoise / Deblur (10-bit)** or **Flat-Field** ON.\n3. **Zero-Crop H3 Normalizer (`Crafty Ref Normalizer`):** Downscales with **0% crop** to exact 32px multiples and cuts length and sound to H3's `17k + 5` grid (`56f`, `73f`, `90f`, `124f`). `0.50 MP` HQ costs about 9,300 tokens for 56 frames.\n4. **Save Video (`10-bit NVENC`):** Saves into `ComfyUI/output/Crafty/RefPrep/` with inline preview.\n\n*(The muted photo row at the bottom saves a smaller copy of a photo. The cast does not need it: the Director brings every photo to the size that H3 reads.)*\n"
       ],
       "color": "#1e293b",
       "bgcolor": "#0f172a"
@@ -47,7 +47,7 @@
       "title": "Dependencies & Notes",
       "properties": {},
       "widgets_values": [
-        "## Optional Dependencies\n\n- **Built-in (0 extra installs!):** Trim, 10-bit float32 load, Flat-Field cleanup, Temporal Deflicker, Zero-Crop H3 Normalizer (`0.25 MP / 0.50 MP / 1.0 MP`), and 10-bit NVENC Save Video all work natively inside **`crafty-studio`**.\n- **Optional Potato-Source Restoration:**\n  - **RTX Denoise / Deblur (10-bit):** requires NVIDIA RTX GPU + `comfyui_nvidia_rtx_nodes`.\n  - **RelayVSR 2x:** if you want neural 2x restoration before normalizing, wire optional `UNETLoader` + `VAELoader` into `Crafty Refine Desk`.\n"
+        "## Optional Dependencies\n\n- **Built-in (0 extra installs!):** Trim, 10-bit float32 load, Flat-Field cleanup, Temporal Deflicker, Zero-Crop H3 Normalizer (`0.25 MP / 0.50 MP / 1.0 MP`), and 10-bit NVENC Save Video all work natively inside **`crafty-studio`**.\n- **Optional Potato-Source Restoration:**\n  - **RTX Denoise / Deblur (10-bit):** requires NVIDIA RTX GPU + `comfyui_nvidia_rtx_nodes`.\n  - **RelayVSR 2x and StreamRIFE do not fit in here:** they write straight to disk and pass on a single frame. A reference does not need them, because H3 reads a clip at 768 px on the short side at most.\n"
       ],
       "color": "#14532d",
       "bgcolor": "#052e16"
@@ -61,7 +61,7 @@
       ],
       "size": [
         420,
-        310
+        347
       ],
       "flags": {},
       "order": 2,
@@ -145,7 +145,7 @@
       ],
       "size": [
         450,
-        420
+        488
       ],
       "flags": {},
       "order": 3,
@@ -329,11 +329,11 @@
       "type": "CraftyRefNormalizer",
       "pos": [
         950,
-        535
+        603
       ],
       "size": [
         450,
-        210
+        233
       ],
       "flags": {},
       "order": 4,
@@ -495,7 +495,7 @@
       "type": "LoadImage",
       "pos": [
         495,
-        455
+        492
       ],
       "size": [
         420,
@@ -535,11 +535,11 @@
       "type": "CraftyRefNormalizer",
       "pos": [
         950,
-        790
+        881
       ],
       "size": [
         450,
-        210
+        233
       ],
       "flags": {},
       "order": 7,
@@ -617,7 +617,7 @@
       ],
       "size": [
         445,
-        310
+        424
       ],
       "flags": {},
       "order": 8,
@@ -750,7 +750,7 @@
         480,
         34,
         452,
-        755
+        792
       ],
       "color": "#1e3a5f"
     },
@@ -761,7 +761,7 @@
         935,
         34,
         480,
-        985
+        1099
       ],
       "color": "#312e81"
     },
@@ -772,7 +772,7 @@
         1420,
         34,
         475,
-        985
+        1099
       ],
       "color": "#14532d"
     }

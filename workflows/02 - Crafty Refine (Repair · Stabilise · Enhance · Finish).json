@@ -23,7 +23,7 @@
       "title": "Start Here · Crafty Refine Guide",
       "properties": {},
       "widgets_values": [
-        "# 02 · Crafty Refine\n\nStart with **2s Test** in Media Loader. Choose a video or an AV take from the Vault. All effects start off.\n\n### 1 · Repair\nChoose **Preview flat field** and Run. Try **Guided** at 0.35 for uneven light or **Strong weave** for stubborn mesh. The range switches between 3–24 px and 4–48 px. A wider notch catches uneven lines but can blur texture. Depth × strength caps at 100%. Check lettering in **Changes ×6** and raise **Keep detail** if needed. Choose **Use settings**, then Run again.\n\nDe-Rope targets motion bursts. FaceRefine repairs tracked faces. Both need the optional H3 inputs.\n\n### 2 · Stabilise\nDeflicker smooths brightness changes between cuts.\n\n### 3 · Enhance\nWant one RTX export? Try **Denoise 0.20 → Deblur 0.15 → RTX VSR 1.5×**. Zero skips a cleanup pass. Upscaler **Off** keeps the original size. Single RTX cleanup modes use their own strength once. **RelayVSR** needs both x2 loaders. StreamRIFE adds interpolation and an intermediate video.\n\n### 4 · Finish\nGrade and sharpen sparingly. Switch from the test range to the full clip before saving the master. Recheck the preview if the shot changes."
+        "# 02 · Crafty Refine\n\nStart with **2s Test** in Media Loader. Choose a video or an AV take from the Vault. All effects start off.\n\n### 1 · Repair\nChoose **Preview flat field** and Run. Try **Guided** at 0.35 for uneven light or **Strong weave** for stubborn mesh. The range switches between 3–24 px and 4–48 px. A wider notch catches uneven lines but can blur texture. Depth × strength caps at 100%. Check lettering in **Changes ×6** and raise **Keep detail** if needed. Choose **Use settings**, then Run again.\n\nDe-Rope targets motion bursts. FaceRefine repairs tracked faces. Both need the optional H3 inputs.\n\n### 2 · Stabilise\nDeflicker smooths brightness changes between cuts.\n\n### 3 · Enhance\nWant one RTX export? Try **Denoise 0.20 → Deblur 0.15 → RTX VSR 1.5×**. Zero skips a cleanup pass. Upscaler **Off** keeps the original size. Single RTX cleanup modes use their own strength once. **RelayVSR** needs both x2 loaders. **StreamRIFE** makes 48 or 60 fps of it, or doubles the frame rate.\n\n### 4 · Finish\nGrade and sharpen sparingly. This always comes last, at the size and frame rate of the master. Switch from the test range to the full clip before saving the master. Recheck the preview if the shot changes."
       ],
       "color": "#1e293b",
       "bgcolor": "#0f172a"
@@ -47,7 +47,7 @@
       "title": "Optional Models & Backends",
       "properties": {},
       "widgets_values": [
-        "## Optional Models & Storage Folders\n\n**Built in** · Flat Field, Deflicker, resize and Finish. NVENC requires NVIDIA hardware. Install FFmpeg for audio.\n\n### Optional Enhance Models\n- **RelayVSR 2x** requires `ComfyUI-Crafty-StreamRIFE`. Unmute both loaders with **Ctrl+M**. Scale comes from these weights:\n  - `diffusion_models/relayvsr_x2_lightx2v_int8_convrot.safetensors`\n  - `vae/relayvsr_flash_vae_x2_fp32.safetensors`\n- **StreamRIFE 60fps** *(only if Delivery FPS = StreamRIFE)*:\n  - `rife_v4.26.safetensors` (auto-loaded by `ComfyUI-Crafty-StreamRIFE`)\n- **RTX cleanup and VSR** require an RTX GPU and `RTXVideoSuperResolution` with RGB10A2 support.\n\n### Optional H3 Repair Models *(only if De-Rope or FaceRefine is ON)*\n- Connect your H3 UNET, `Crafty Text Encoder (+ Plato's Key)`, and `minimax_h3_sol_vae_int8_convrot.safetensors` to the optional sockets on **Crafty Refine Desk** (and `face_ref_1` for FaceRefine).\n"
+        "## Optional Models & Storage Folders\n\n**Built in** · Flat Field, Deflicker, resize and Finish. NVENC requires NVIDIA hardware. Install FFmpeg for audio.\n\n### Optional Enhance Models\n- **RelayVSR 2x** is built in. Unmute both loaders with **Ctrl+M**. Scale comes from these weights:\n  - [`diffusion_models/relayvsr_x2_lightx2v_int8_convrot.safetensors`](https://huggingface.co/Comfy-Org/RelayVSR/resolve/main/diffusion_models/relayvsr_x2_lightx2v_int8_convrot.safetensors)\n  - [`vae/relayvsr_flash_vae_x2_fp32.safetensors`](https://huggingface.co/Comfy-Org/RelayVSR/resolve/main/vae/relayvsr_flash_vae_x2_fp32.safetensors)\n- **StreamRIFE** is built in *(only if Delivery FPS = StreamRIFE)*. It loads this file by itself:\n  - [`frame_interpolation/rife_v4.26.safetensors`](https://huggingface.co/Comfy-Org/Frame-Interpolation/resolve/main/frame_interpolation/rife_v4.26.safetensors)\n- **RTX cleanup and VSR** require an RTX GPU and the node pack `comfyui_nvidia_rtx_nodes`.\n\n### Optional H3 Repair Models *(only if De-Rope or FaceRefine is ON)*\n- De-Rope requires the node pack `ComfyUI-MAINodes`, FaceRefine requires `comfyui-h3-facerefine`.\n- Connect your H3 UNET, `Crafty Text Encoder (+ Plato's Key)`, and `minimax_h3_sol_vae_int8_convrot.safetensors` to the optional sockets on **Crafty Refine Desk** (and `face_ref_1` for FaceRefine).\n"
       ],
       "color": "#14532d",
       "bgcolor": "#052e16"
@@ -61,7 +61,7 @@
       ],
       "size": [
         420,
-        310
+        347
       ],
       "flags": {},
       "order": 2,
@@ -141,7 +141,7 @@
       "type": "UNETLoader",
       "pos": [
         505,
-        430
+        467
       ],
       "size": [
         420,
@@ -176,7 +176,7 @@
       "type": "VAELoader",
       "pos": [
         505,
-        550
+        587
       ],
       "size": [
         420,
@@ -583,7 +583,7 @@
         490,
         34,
         452,
-        620
+        657
       ],
       "color": "#1e3a5f"
     },

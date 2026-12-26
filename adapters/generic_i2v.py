@@ -77,7 +77,6 @@ class GenericI2VAdapter(BaseModelAdapter):
             "save_checkpoint": bool(cont.get("save_checkpoint", True)),
             "overlap_frames": 0,
             "overlap_latent_t": 0,
-            "latent_trim_t": 0,
             "residual_pixel_trim_frames": 0,
             "width": width,
             "height": height,

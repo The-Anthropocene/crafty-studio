@@ -1,5 +1,5 @@
 /**
- * Crafty LLM Showrunner — Native ComfyUI Frontend Extension (ES module, zero build step)
+ * Crafty LLM Showrunner: Native ComfyUI Frontend Extension (ES module, zero build step)
  *
  * Provides:
  *   1. Left-Sidebar Studio Tab ("Showrunner") with Full-Screen Studio modal popout
@@ -58,18 +58,27 @@ function ensureStyles() {
   const style = document.createElement("style");
   style.id = "crafty-showrunner-ext-css";
   style.textContent = `
-    .crafty-sr-sidebar {
-      display: flex; flex-direction: column; width: 100%; height: 100%;
-      background: #0b0e14; color: #e6ecf8; font-family: Inter, system-ui, sans-serif;
+    /* The Showrunner page, in the sidebar and in the full-screen window. The page draws its own header. */
+    .crafty-sr-studio { position: relative; width: 100%; height: 100%; background: #10171f; }
+    .crafty-sr-iframe { display: block; width: 100%; height: 100%; border: 0; }
+    .crafty-sr-wait {
+      position: absolute; inset: 0 0 auto; display: flex; align-items: center; gap: 10px; min-height: 48px; padding: 0 14px;
+      background: #131d26; border-bottom: 1px solid #2b3a47; color: #ccd7e3; font: 14px/1.4 Inter, system-ui, sans-serif;
     }
-    .crafty-sr-sidebar-hdr {
-      display: flex; align-items: center; justify-content: space-between;
-      padding: 8px 10px; background: #121722; border-bottom: 1px solid #253046;
-      gap: 8px; flex-shrink: 0;
+    .crafty-sr-wait button { margin-left: auto; }
+    .crafty-sr-studio.ready .crafty-sr-wait { display: none; }
+    .crafty-sr-window {
+      width: 97vw; height: 95vh; max-width: none; max-height: none; margin: auto; padding: 0; overflow: hidden;
+      background: #10171f; border: 1px solid #344454; border-radius: 14px; box-shadow: 0 24px 70px rgba(0, 0, 0, 0.72);
     }
-    .crafty-sr-sidebar-title {
-      font-weight: 700; font-size: 13px; display: flex; align-items: center; gap: 6px;
+    .crafty-sr-window::backdrop { background: rgba(4, 7, 13, 0.8); }
+    .crafty-sr-mark {
+      display: inline-block; flex: none; width: 24px; height: 24px; background: currentColor;
+      -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Cpath transform='rotate(-10 3.6 12.2)' d='M3.6 12.2 6.4 6.9h6l-2.8 5.3Zm8 0 2.8-5.3h6l-2.8 5.3Zm8 0 2.8-5.3h6l-2.8 5.3Z'/%3E%3Cpath fill-rule='evenodd' d='M6.4 14.6h19.2a2.8 2.8 0 0 1 2.8 2.8v7.8a2.8 2.8 0 0 1-2.8 2.8H6.4a2.8 2.8 0 0 1-2.8-2.8v-7.8a2.8 2.8 0 0 1 2.8-2.8Zm1 5.9a.95.95 0 0 0 0 1.9h2.4c.33 0 .63-.17.8-.45l.86-1.38 1.63 3.98c.32.8 1.45.8 1.76-.02L16 20.4l1.15 4.13c.23.83 1.4.88 1.77.02l1.62-3.98.87 1.38c.17.28.47.45.8.45h2.39a.95.95 0 0 0 0-1.9h-1.87l-1.57-2.5a.95.95 0 0 0-1.68.14l-1.2 2.93-1.36-4.2a.95.95 0 0 0-1.83 0l-1.36 4.2-1.2-2.93a.95.95 0 0 0-1.68-.14L9.28 20.5Z'/%3E%3C/svg%3E") center / contain no-repeat;
+      mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Cpath transform='rotate(-10 3.6 12.2)' d='M3.6 12.2 6.4 6.9h6l-2.8 5.3Zm8 0 2.8-5.3h6l-2.8 5.3Zm8 0 2.8-5.3h6l-2.8 5.3Z'/%3E%3Cpath fill-rule='evenodd' d='M6.4 14.6h19.2a2.8 2.8 0 0 1 2.8 2.8v7.8a2.8 2.8 0 0 1-2.8 2.8H6.4a2.8 2.8 0 0 1-2.8-2.8v-7.8a2.8 2.8 0 0 1 2.8-2.8Zm1 5.9a.95.95 0 0 0 0 1.9h2.4c.33 0 .63-.17.8-.45l.86-1.38 1.63 3.98c.32.8 1.45.8 1.76-.02L16 20.4l1.15 4.13c.23.83 1.4.88 1.77.02l1.62-3.98.87 1.38c.17.28.47.45.8.45h2.39a.95.95 0 0 0 0-1.9h-1.87l-1.57-2.5a.95.95 0 0 0-1.68.14l-1.2 2.93-1.36-4.2a.95.95 0 0 0-1.83 0l-1.36 4.2-1.2-2.93a.95.95 0 0 0-1.68-.14L9.28 20.5Z'/%3E%3C/svg%3E") center / contain no-repeat;
     }
+    .crafty-sr-wait .crafty-sr-mark { color: #70e5cf; }
+    .side-bar-button-icon.crafty-sr-mark { width: 22px; height: 22px; }
     .crafty-sr-btn {
       background: #171e2c; color: #e6ecf8; border: 1px solid #253046; border-radius: 6px;
       padding: 4px 9px; font-size: 11px; font-weight: 600; cursor: pointer;
@@ -81,9 +90,8 @@ function ensureStyles() {
     }
     .crafty-sr-btn.danger { background: #7f1d1d; border-color: #ef4444; color: #fef2f2; }
     .crafty-sr-btn.active { background: #0c4a6e; border-color: #38bdf8; color: #e0f2fe; }
-    .crafty-sr-iframe { flex: 1; width: 100%; height: 100%; border: 0; background: #0b0e14; }
 
-    /* Full-Screen Studio Modal Overlay */
+    /* Input folder browser */
     .crafty-sr-modal-backdrop {
       position: fixed; inset: 0; z-index: 99990; background: rgba(4, 7, 13, 0.84);
       backdrop-filter: blur(4px); display: flex; align-items: center; justify-content: center;
@@ -118,11 +126,14 @@ function ensureStyles() {
     /* Fallback floating launcher */
     .crafty-sr-fab {
       position: fixed; right: 18px; bottom: 18px; z-index: 99980;
-      background: linear-gradient(135deg, #0284c7, #6366f1); color: #fff;
-      border: 1px solid rgba(255,255,255,0.18); border-radius: 999px;
-      padding: 9px 14px; font-family: Inter, system-ui, sans-serif; font-size: 12px; font-weight: 700;
+      display: flex; align-items: center; gap: 8px; background: #70e5cf; color: #072521;
+      border: 0; border-radius: 999px;
+      padding: 8px 16px 8px 12px; font-family: Inter, system-ui, sans-serif; font-size: 13px; font-weight: 650;
       cursor: pointer; box-shadow: 0 8px 26px rgba(0,0,0,0.45);
     }
+
+    /* The classic canvas and Nodes 2.0 pass on different line heights. */
+    .crafty-dir-root, .crafty-lora-root, .crafty-eng-root, .crafty-prev-root, .crafty-save-root { line-height: 1.5; }
 
     /* Interactive Director Canvas Node Panel */
     .crafty-dir-root {
@@ -284,17 +295,7 @@ function ensureStyles() {
       display: flex; align-items: center; justify-content: space-between; gap: 6px;
     }
 
-    /* Inline Video Preview on CraftyVideoCombine */
-    .crafty-vid-root {
-      width: 100%; box-sizing: border-box; background: #0d121c; color: #e6ecf8;
-      border: 1px solid #253046; border-radius: 7px; padding: 6px;
-      font-family: Inter, system-ui, sans-serif; font-size: 11px;
-      display: flex; flex-direction: column; gap: 6px;
-    }
-    .crafty-vid-player {
-      width: 100%; max-height: 220px; border-radius: 6px; background: #000;
-      border: 1px solid #232d42; display: block; object-fit: contain;
-    }
+    /* Name and links under a saved film */
     .crafty-vid-bar {
       display: flex; align-items: center; justify-content: space-between; gap: 6px;
     }
@@ -400,75 +401,69 @@ function ensureStyles() {
     }
     .crafty-save-stage {
       flex: 1; min-height: 180px; background: #05080f; border: 1px solid #1e293b; border-radius: 6px;
-      display: flex; align-items: center; justify-content: center; overflow: hidden;
+      display: flex; align-items: center; justify-content: center; overflow: hidden; position: relative;
     }
     .crafty-save-stage video, .crafty-save-stage img {
-      width: 100%; height: 100%; object-fit: contain; display: block;
+      position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; display: block;
     }
   `;
   document.head.appendChild(style);
 }
 
 // ---------------------------------------------------------------------------
-// Full-Screen Studio Modal Overlay & Lightbox
+// Showrunner page: sidebar frame & full-screen window
 // ---------------------------------------------------------------------------
-let activeStudioModal = null;
-
-function openFullScreenStudio(sceneId = null) {
+/** The Showrunner page in a frame. A plain bar stands in for the page's own header until the page says it is
+    ready, so a page that cannot load never leaves you without a way to close it. */
+function studioFrame(place, sceneId) {
   ensureStyles();
-  if (activeStudioModal) {
-    activeStudioModal.remove();
-    activeStudioModal = null;
+  const box = document.createElement("div");
+  box.className = "crafty-sr-studio";
+
+  const frame = document.createElement("iframe");
+  frame.className = "crafty-sr-iframe";
+  frame.title = "Crafty Showrunner";
+  frame.src = apiUrl(`/ui?in=${place}${sceneId ? `&scene=${encodeURIComponent(sceneId)}` : ""}`);
+
+  const wait = document.createElement("div");
+  wait.className = "crafty-sr-wait";
+  wait.innerHTML = `<i class="crafty-sr-mark"></i><span>Opening Showrunner…</span>`;
+  if (place === "window") {
+    const closeBtn = document.createElement("button");
+    closeBtn.className = "crafty-sr-btn";
+    closeBtn.textContent = "Close";
+    closeBtn.onclick = () => box.closest("dialog").close();
+    wait.appendChild(closeBtn);
   }
 
-  const studioPath = sceneId ? `/ui?scene=${encodeURIComponent(sceneId)}` : "/ui";
-  const backdrop = document.createElement("div");
-  backdrop.className = "crafty-sr-modal-backdrop";
+  box.append(frame, wait);
+  return box;
+}
 
-  const modal = document.createElement("div");
-  modal.className = "crafty-sr-modal";
+/** What the Showrunner page asks of the window around it. */
+function onStudioMessage({ data, origin, source }) {
+  if (origin !== window.location.origin || !data || !data.crafty) return;
+  const frame = [...document.querySelectorAll(".crafty-sr-iframe")].find((f) => f.contentWindow === source);
+  if (!frame) return;
+  if (data.crafty === "ready") frame.parentElement.classList.add("ready");
+  if (data.crafty === "fullscreen") openFullScreenStudio(data.scene);
+  if (data.crafty === "close") frame.closest("dialog")?.close();
+}
 
-  const bar = document.createElement("div");
-  bar.className = "crafty-sr-modal-bar";
-  bar.innerHTML = `<span>🎬 Crafty LLM Showrunner Studio</span>`;
-
-  const actions = document.createElement("div");
-  actions.style.cssText = "display:flex; align-items:center; gap:8px;";
-
-  const newTabBtn = document.createElement("button");
-  newTabBtn.className = "crafty-sr-btn";
-  newTabBtn.textContent = "Open in Tab ↗";
-  newTabBtn.onclick = () => window.open(apiUrl(studioPath), "_blank", "noopener");
-
-  const closeBtn = document.createElement("button");
-  closeBtn.className = "crafty-sr-btn danger";
-  closeBtn.textContent = "✕ Close (Esc)";
-
-  const close = () => {
-    window.removeEventListener("keydown", onKey);
-    backdrop.remove();
-    activeStudioModal = null;
+function openFullScreenStudio(sceneId = null) {
+  document.querySelector(".crafty-sr-window")?.close();
+  const studio = studioFrame("window", sceneId);
+  const dialog = document.createElement("dialog");
+  dialog.className = "crafty-sr-window";
+  dialog.setAttribute("aria-label", "Crafty Showrunner");
+  dialog.append(studio);
+  dialog.onclose = () => dialog.remove();
+  dialog.onclick = (e) => {
+    if (e.target === dialog) dialog.close();  // a click beside the window
   };
-  const onKey = (e) => {
-    if (e.key === "Escape") close();
-  };
-  closeBtn.onclick = close;
-  backdrop.onclick = (e) => {
-    if (e.target === backdrop) close();
-  };
-  window.addEventListener("keydown", onKey);
-
-  actions.append(newTabBtn, closeBtn);
-  bar.appendChild(actions);
-
-  const iframe = document.createElement("iframe");
-  iframe.className = "crafty-sr-iframe";
-  iframe.src = apiUrl(studioPath);
-
-  modal.append(bar, iframe);
-  backdrop.appendChild(modal);
-  document.body.appendChild(backdrop);
-  activeStudioModal = backdrop;
+  document.body.appendChild(dialog);
+  dialog.showModal();
+  studio.querySelector("iframe").focus();  // so keys go to the page, not to the graph behind it
 }
 
 function openMediaLightbox(url, mediaType, caption) {
@@ -680,7 +675,7 @@ function openInputFilePicker({ existingPaths = new Set(), onPick }) {
           badge.textContent = "✓ Added";
         } catch (err) {
           badge.textContent = "Error";
-          alert(`Failed to probe input file: ${err.message}`);
+          sayError("That file could not be read", err);
         } finally {
           card.dataset.loading = "0";
         }
@@ -727,38 +722,13 @@ function registerStudioSidebarTab() {
     try {
       extMgr.registerSidebarTab({
         id: "crafty.showrunner",
-        icon: "pi pi-video",
-        title: "Showrunner",
-        tooltip: "Crafty LLM Showrunner Studio",
+        icon: "crafty-sr-mark",
+        title: "Show\u00ADrunner",  // a soft hyphen, because ComfyUI breaks this label over two lines
+        tooltip: "Crafty Showrunner",
         type: "custom",
         render(el) {
-          el.innerHTML = "";
           el.style.height = "100%";
-
-          const wrap = document.createElement("div");
-          wrap.className = "crafty-sr-sidebar";
-
-          const hdr = document.createElement("div");
-          hdr.className = "crafty-sr-sidebar-hdr";
-
-          const title = document.createElement("div");
-          title.className = "crafty-sr-sidebar-title";
-          title.innerHTML = `🎬 <span>Crafty Showrunner</span>`;
-
-          const popBtn = document.createElement("button");
-          popBtn.className = "crafty-sr-btn primary";
-          popBtn.textContent = "⤢ Full-Screen Studio";
-          popBtn.title = "Open Crafty Showrunner Studio in a full-width modal overlay";
-          popBtn.onclick = () => openFullScreenStudio();
-
-          hdr.append(title, popBtn);
-
-          const iframe = document.createElement("iframe");
-          iframe.src = apiUrl("/ui");
-          iframe.style.cssText = "width:100%; height:100%; border:0; flex:1;";
-
-          wrap.append(hdr, iframe);
-          el.appendChild(wrap);
+          el.replaceChildren(studioFrame("sidebar"));
         },
       });
       return;
@@ -772,8 +742,8 @@ function registerStudioSidebarTab() {
     const fab = document.createElement("button");
     fab.id = "crafty-sr-fab";
     fab.className = "crafty-sr-fab";
-    fab.textContent = "🎬 Showrunner Studio";
-    fab.title = "Open Crafty LLM Showrunner Studio";
+    fab.innerHTML = `<i class="crafty-sr-mark"></i>Showrunner`;
+    fab.title = "Open Crafty Showrunner";
     fab.onclick = () => openFullScreenStudio();
     document.body.appendChild(fab);
   }
@@ -811,6 +781,60 @@ function defaultDirectorState() {
   };
 }
 
+const waiting = new Map();  // node -> what to do when a run has ended
+
+/** For every run of this page, also while another workflow tab is open. ComfyUI only tells the nodes of the open tab. */
+function whenRunEnds(node, then) {
+  waiting.set(node, then);
+  const onRemoved = node.onRemoved;
+  node.onRemoved = function () {
+    waiting.delete(node);
+    onRemoved?.apply(this, arguments);
+  };
+}
+api?.addEventListener?.("executing", ({ detail }) => { if (!detail) for (const then of waiting.values()) then(); });
+
+/** What you type in a panel stays there, or Delete would remove the node. Shortcuts go on to ComfyUI, which leaves
+    copy, paste and undo to the text box itself. Ctrl+Enter queues, so a number you are still typing is taken over first. */
+function keepKeys(root) {
+  root.addEventListener("keydown", (e) => {
+    if (!e.ctrlKey && !e.metaKey) return e.stopPropagation();
+    if (e.key !== "Enter") return;
+    e.target.blur();
+    e.target.focus({ preventScroll: true });
+  });
+}
+
+/** The number in a box, and 0 is one too. Without a number it is `fallback`.
+    The node may take another one than you typed, so a panel draws itself again after every change. */
+function typed(box, fallback) {
+  const n = parseFloat(box.value);
+  return Number.isFinite(n) ? n : fallback;
+}
+
+/** Say what went wrong without a blocking alert box. Frontends from before the toast still get the box. */
+function sayError(summary, err) {
+  const toast = app.extensionManager?.toast;
+  if (toast) toast.add({ severity: "error", summary, detail: err.message, life: 10000 });
+  else alert(`${summary}. ${err.message}`);
+}
+
+/** The tag a prompt uses for each reference. H3 counts pictures, videos and sounds from 1 and skips what is switched
+    off. What is inside a RefMod counts on after the cast: each of its photos is a picture of its own. */
+function refTags(cast, refmods) {
+  const last = { Picture: 0, Video: 0, Audio: 0 };
+  const tag = (word, many) => {
+    const first = last[word] + 1;
+    last[word] += many;
+    return `<${word} ${first}${many > 1 ? `-${last[word]}` : ""}>`;
+  };
+  return {
+    cast: cast.map(({ type, enabled }) => (enabled === false ? "" : tag({ video: "Video", audio: "Audio" }[type] || "Picture", 1))),
+    refmods: refmods.map(({ inside, enabled }) => (enabled === false || !inside ? "" : [["picture", "Picture"], ["video", "Video"], ["audio", "Audio"]]
+      .filter(([kind]) => inside[kind]).map(([kind, word]) => tag(word, inside[kind])).join(" and "))),
+  };
+}
+
 function parseDirectorState(raw) {
   const base = defaultDirectorState();
   if (!raw || typeof raw !== "string") return base;
@@ -825,7 +849,10 @@ function parseDirectorState(raw) {
     const refmods = Array.isArray(parsed.refmods) ? parsed.refmods : [];
     const cont = parsed.continuity && typeof parsed.continuity === "object" ? parsed.continuity : {};
     return {
+      // Notes and size limits stay as they are. A row without them must not say "no notes": the ones written in
+      // Showrunner would be wiped the next time the node is opened there.
       cast_items: cast.map((ci) => ({
+        ...ci,
         type: ci.type || "image",
         filename: ci.filename || "",
         abs_path: ci.abs_path || "",
@@ -836,6 +863,7 @@ function parseDirectorState(raw) {
         enabled: ci.enabled !== false,
       })),
       refmods: refmods.map((rm, idx) => ({
+        ...rm,
         slot: rm.slot || idx + 1,
         name: rm.name || "",
         label: rm.label || rm.name || "",
@@ -846,13 +874,19 @@ function parseDirectorState(raw) {
         session_id: String(cont.session_id || cont.session || "default"),
         operation: String(cont.operation || "new").toLowerCase() === "continue" ? "continue" : "new",
         source_clip_id: String(cont.source_clip_id || cont.source_id || ""),
-        overlap_frames: [22, 39, 56].includes(Number(cont.overlap_frames)) ? Number(cont.overlap_frames) : 22,
+        overlap_frames: [5, 22, 39, 56, 73].includes(Number(cont.overlap_frames)) ? Number(cont.overlap_frames) : 22,
         save_checkpoint: cont.save_checkpoint !== false,
       },
     };
   } catch {
     return base;
   }
+}
+
+/** A saved take in a list: when it was made, its length and its size. */
+function clipInWords(clip) {
+  const made = new Date(clip.created_at * 1000).toLocaleString([], { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" });
+  return [made, clip.frame_count && `${(clip.frame_count / (clip.fps || 24)).toFixed(1)} s`, clip.width && `${clip.width}x${clip.height}`].filter(Boolean).join(" · ");
 }
 
 function attachDirectorPanel(node) {
@@ -870,6 +904,7 @@ function attachDirectorPanel(node) {
   hideAllDirectorWidgets();
 
   let state = parseDirectorState(stateWidget.value);
+  let shownRefmodTags = ""; // to draw the RefMod list again when their picture numbers change
   let availableRefmods = [];
   let availableClips = [];
   let tokenTimer = null;
@@ -877,8 +912,7 @@ function attachDirectorPanel(node) {
   const root = document.createElement("div");
   root.className = "crafty-dir-root";
 
-  // Keep LiteGraph from stealing keyboard shortcuts or scroll inside the panel
-  root.addEventListener("keydown", (e) => e.stopPropagation());
+  keepKeys(root);
   root.addEventListener("wheel", (e) => {
     if (root.scrollHeight > root.clientHeight) e.stopPropagation();
   }, { passive: true });
@@ -967,7 +1001,7 @@ function attachDirectorPanel(node) {
       renderAll();
       loadContinuityClips();
     } catch (err) {
-      alert("Director preset import failed: " + err.message);
+      sayError("That preset could not be loaded", err);
     }
   };
 
@@ -975,12 +1009,60 @@ function attachDirectorPanel(node) {
   openStudioBtn.type = "button";
   openStudioBtn.className = "crafty-sr-btn primary";
   openStudioBtn.textContent = "Open Full Studio ↗";
-  openStudioBtn.title = "Sync this node's prompt, cast refs, RefMods, resolution & duration into Full Studio and open it";
+  openStudioBtn.title = "Open the Studio with the scene you worked on last";
   openStudioBtn.onclick = async (e) => {
     e.stopPropagation();
-    let syncedSceneId = null;
+    try {
+      // Only the very first time there is nothing to reopen. Then the Studio starts with what is on this node.
+      const { scenes } = await fetchJson("/scenes");
+      if (scenes?.length) openFullScreenStudio();
+      else await syncFromCanvas();
+    } catch (err) {
+      sayError("Showrunner could not be opened", err);
+    }
+  };
+
+  const syncBtn = document.createElement("button");
+  syncBtn.type = "button";
+  syncBtn.className = "crafty-sr-btn";
+  syncBtn.textContent = "Sync from Canvas";
+  syncBtn.title = "Copy this node's prompt, cast, RefMods, size and length into the scene “Canvas Director Sync” and open that";
+  syncBtn.onclick = (e) => {
+    e.stopPropagation();
+    syncFromCanvas();
+  };
+
+  const syncFromCanvas = async () => {
     try {
       const cleanCast = state.cast_items.map(({ _eff_w, _eff_h, _eff_tok, ...rest }) => rest);
+      // Also capture live CraftyH3SamplerEngine settings (Hi-Res Regen, target, steps, etc.) from canvas
+      let engineOverrides = null;
+      try {
+        const gNodes = app && app.graph && (app.graph._nodes || app.graph.nodes);
+        const eng = Array.isArray(gNodes)
+          ? gNodes.find((n) => n && (n.type === "CraftyH3SamplerEngine" || n.comfyClass === "CraftyH3SamplerEngine"))
+          : null;
+        if (eng && Array.isArray(eng.widgets)) {
+          const getEW = (k) => {
+            const w = eng.widgets.find((x) => x && x.name === k);
+            return w ? w.value : undefined;
+          };
+          engineOverrides = {};
+          for (const k of [
+            "enable_hires_regen", "regen_target", "regen_clean_finish", "regen_refiner_lora",
+            "regen_lora_strength", "regen_refine_start", "regen_refine_strength",
+            "steps", "sampler_name", "scheduler", "denoise", "video_shift", "audio_shift",
+            "spark_mode", "spark_keep_percent", "spark_start_percent",
+            "pure_clean_finish", "pure_finish_steps",
+            "attention_backend", "headgroup_tuning", "head_groups", "block_input",
+            "chunk_feed_forward", "chunk_tokens", "final_layer",
+            "context_windows", "context_length", "context_overlap", "evict_te_from_ram", "regen_pieces", "small_first_steps",
+          ]) {
+            const v = getEW(k);
+            if (v !== undefined) engineOverrides[k] = v;
+          }
+        }
+      } catch {}
       const res = await fetchJson("/sync-canvas", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -993,14 +1075,16 @@ function attachDirectorPanel(node) {
           overlap_frames: Number(state.continuity?.overlap_frames || 22),
           cast_items: cleanCast,
           refmods: state.refmods,
+          engine_overrides: engineOverrides,
         }),
       });
-      if (res && res.scene_id) syncedSceneId = res.scene_id;
-    } catch {}
-    openFullScreenStudio(syncedSceneId);
+      openFullScreenStudio(res.scene_id);
+    } catch (err) {
+      sayError("This node could not be opened in Showrunner", err);
+    }
   };
 
-  hdrRight.append(tokPill, exportPresetBtn, importPresetBtn, presetFileInput, openStudioBtn);
+  hdrRight.append(tokPill, exportPresetBtn, importPresetBtn, presetFileInput, syncBtn, openStudioBtn);
   hdr.append(titleEl, hdrRight);
 
   // ── Core Settings Bar (Adapter · Mode · Duration · FPS) ─────────────────
@@ -1159,9 +1243,9 @@ function attachDirectorPanel(node) {
   edgeSeg.className = "crafty-seg";
   const edgeBtns = {};
   const edgeTips = {
-    544: "Fast draft resolution (544px short edge — ultra-quick previews & prompt testing).",
-    768: "Golden sweet spot (768px short edge = 1376x768 on 16:9 — crisp quality & fast attention).",
-    1024: "High-res native canvas (1024px short edge — heavier token cost; pair with Spark-Attn).",
+    544: "Fast draft resolution (544px short edge). Ultra-quick previews & prompt testing.",
+    768: "Golden sweet spot (768px short edge = 1376x768 on 16:9). Crisp quality & fast attention.",
+    1024: "High-res native canvas (1024px short edge). Heavier token cost, so pair it with Spark-Attn.",
   };
   for (const se of SHORT_EDGES) {
     const b = document.createElement("button");
@@ -1216,7 +1300,7 @@ function attachDirectorPanel(node) {
   addFileBtn.type = "button";
   addFileBtn.className = "crafty-sr-btn primary";
   addFileBtn.textContent = "+ Add Local File";
-  addFileBtn.title = "Add local image, video, or audio file (stays 100% local at full original resolution — shrink non-destructively per-ref below)";
+  addFileBtn.title = "Add local image, video, or audio file (stays 100% local at full original resolution, shrink non-destructively per-ref below)";
   addFileBtn.onclick = (e) => {
     e.stopPropagation();
     localFileInput.click();
@@ -1320,9 +1404,11 @@ function attachDirectorPanel(node) {
   ovSelect.className = "crafty-dir-select";
   ovSelect.title = "Causal overlap frames anchored from the previous clip (22f ~0.9s is the fastest/cleanest default; 39f/56f for stronger momentum carry-over).";
   ovSelect.innerHTML = `
+    <option value="5">5f (~0.2s)</option>
     <option value="22">22f (~0.9s)</option>
     <option value="39">39f (~1.6s)</option>
     <option value="56">56f (~2.3s)</option>
+    <option value="73">73f (~3.0s)</option>
   `;
 
   contRow1.append(sessionInput, opSeg, ovSelect);
@@ -1346,7 +1432,72 @@ function attachDirectorPanel(node) {
 
   const promptHdr = document.createElement("div");
   promptHdr.className = "crafty-dir-sec-hdr";
-  promptHdr.innerHTML = `<span>✍️ Scene / Take Prompt</span><span style="font-weight:500; text-transform:none; color:#64748b;">Use &lt;Picture 1&gt;, &lt;RefMod 1:Name&gt;</span>`;
+  promptHdr.innerHTML = `<span>✍️ Scene / Take Prompt</span>`;
+
+  const promptHdrRight = document.createElement("div");
+  promptHdrRight.style.cssText = "display:flex; align-items:center; gap:5px;";
+
+  const promptHint = document.createElement("span");
+  promptHint.style.cssText = "font-weight:500; text-transform:none; color:#64748b; font-size:10px;";
+  promptHint.textContent = "Mention them by tag: <Picture 1>";
+
+  let lastPromptBeforeEnhance = null;
+  const undoEnhanceBtn = document.createElement("button");
+  undoEnhanceBtn.type = "button";
+  undoEnhanceBtn.className = "crafty-sr-btn";
+  undoEnhanceBtn.textContent = "↶";
+  undoEnhanceBtn.title = "Undo last LLM prompt enhancement";
+  undoEnhanceBtn.style.display = "none";
+  undoEnhanceBtn.onclick = (e) => {
+    e.stopPropagation();
+    if (lastPromptBeforeEnhance !== null) {
+      promptArea.value = lastPromptBeforeEnhance;
+      setNodeWidgetVal("prompt", lastPromptBeforeEnhance);
+      lastPromptBeforeEnhance = null;
+      undoEnhanceBtn.style.display = "none";
+    }
+  };
+
+  const enhanceBtn = document.createElement("button");
+  enhanceBtn.type = "button";
+  enhanceBtn.className = "crafty-sr-btn primary";
+  enhanceBtn.textContent = "✨ Enhance (LLM)";
+  enhanceBtn.title = "Use your Vision LLM (it sees the pictures in the cast, and of clips and RefMods only names and notes) to rewrite this single prompt into structured MiniMax H3 cinematography format";
+  enhanceBtn.onclick = async (e) => {
+    e.stopPropagation();
+    enhanceBtn.disabled = true;
+    const origLabel = enhanceBtn.textContent;
+    enhanceBtn.textContent = "🧠 Enhancing...";
+    try {
+      const prevTxt = promptArea.value || String(getNodeWidgetVal("prompt", ""));
+      const cleanCast = state.cast_items.map(({ _eff_w, _eff_h, _eff_tok, ...rest }) => rest);
+      const res = await fetchJson("/enhance-prompt", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          prompt: prevTxt,
+          cast_items: cleanCast,
+          refmods: state.refmods,
+          duration: Number(getNodeWidgetVal("duration", 6.0)) || 6.0,
+          mode: String(getNodeWidgetVal("mode", "REF2VA") || "REF2VA"),
+        }),
+      });
+      if (res && res.prompt) {
+        lastPromptBeforeEnhance = prevTxt;
+        undoEnhanceBtn.style.display = "";
+        promptArea.value = res.prompt;
+        setNodeWidgetVal("prompt", res.prompt);
+      }
+    } catch (err) {
+      sayError("The prompt could not be enhanced", err);
+    } finally {
+      enhanceBtn.disabled = false;
+      enhanceBtn.textContent = origLabel;
+    }
+  };
+
+  promptHdrRight.append(promptHint, undoEnhanceBtn, enhanceBtn);
+  promptHdr.appendChild(promptHdrRight);
 
   const promptArea = document.createElement("textarea");
   promptArea.className = "crafty-dir-prompt";
@@ -1513,6 +1664,16 @@ function attachDirectorPanel(node) {
         });
         if (changed) renderCastList();
       }
+      const on = state.refmods.filter((r) => r.enabled !== false);
+      if (Array.isArray(res.refmods_inside) && res.refmods_inside.length === on.length) {
+        const looked = res.refmods_inside.map((inside, i) => {
+          if (!inside || JSON.stringify(inside) === JSON.stringify(on[i].inside)) return false;
+          on[i].inside = inside;
+          return true;
+        });
+        if (looked.some(Boolean)) syncStateToWidget();
+      }
+      if (refTags(state.cast_items, state.refmods).refmods.join() !== shownRefmodTags) renderRefmodList(); // their numbers follow the cast
     } catch {
       tokPill.className = "crafty-tok-pill";
       tokPill.textContent = "H3: ready";
@@ -1522,13 +1683,16 @@ function attachDirectorPanel(node) {
   async function loadRefmodOptions() {
     try {
       const data = await fetchJson("/refmods");
-      availableRefmods = Array.isArray(data.refmods) ? data.refmods : [];
+      const items = Array.isArray(data.items) && data.items.length
+        ? data.items
+        : (Array.isArray(data.refmods) ? data.refmods.map((name) => ({ name, date: "" })) : []);
+      availableRefmods = items.map((it) => it.name);
       const prev = rmSelect.value;
-      rmSelect.innerHTML = `<option value="">-- select RefMod (${availableRefmods.length}) --</option>`;
-      for (const name of availableRefmods) {
+      rmSelect.innerHTML = `<option value="">-- select RefMod (${availableRefmods.length} · newest first) --</option>`;
+      for (const it of items) {
         const opt = document.createElement("option");
-        opt.value = name;
-        opt.textContent = name;
+        opt.value = it.name;
+        opt.textContent = it.date ? `${it.name} · ${it.date}` : it.name;
         rmSelect.appendChild(opt);
       }
       if (prev && availableRefmods.includes(prev)) rmSelect.value = prev;
@@ -1554,15 +1718,18 @@ function attachDirectorPanel(node) {
       emptyOpt.value = "";
       emptyOpt.textContent = `-- select source clip (${availableClips.length}) --`;
       clipSelect.appendChild(emptyOpt);
-      for (const c of availableClips) {
+      for (const c of availableClips.toReversed()) {
         const opt = document.createElement("option");
         opt.value = c.clip_id;
-        const dims = c.width && c.height ? ` · ${c.width}x${c.height}` : "";
-        opt.textContent = `${c.clip_id}${dims}`;
+        opt.textContent = clipInWords(c);
         clipSelect.appendChild(opt);
       }
-      if (state.continuity.source_clip_id) {
-        clipSelect.value = state.continuity.source_clip_id;
+      const source = state.continuity.source_clip_id;
+      if (source) {
+        if (!availableClips.some((c) => c.clip_id === source)) {
+          clipSelect.append(new Option(`${source} is gone, so this take starts fresh`, source));
+        }
+        clipSelect.value = source;
       } else if (data.latest_clip_id && state.continuity.operation === "continue") {
         state.continuity.source_clip_id = data.latest_clip_id;
         clipSelect.value = data.latest_clip_id;
@@ -1598,7 +1765,7 @@ function attachDirectorPanel(node) {
       castList.appendChild(empty);
       return;
     }
-    let imgCounter = 0;
+    const tags = refTags(state.cast_items, []).cast;
     state.cast_items.forEach((item, idx) => {
       const card = document.createElement("div");
       card.className = `crafty-ref-card${item.enabled === false ? " disabled" : ""}`;
@@ -1631,7 +1798,7 @@ function attachDirectorPanel(node) {
           const origDim = item.width && item.height ? `${item.width}x${item.height}` : "";
           const effDim = item._eff_w && item._eff_h ? `${item._eff_w}x${item._eff_h}` : origDim;
           const tokStr = item._eff_tok ? ` · ${item._eff_tok.toLocaleString()} tok` : "";
-          const cap = `${item.label || item.filename} — Exact H3 input: ${effDim} (0% crop · aspect preserved${tokStr})`;
+          const cap = `${item.label || item.filename}: exact H3 input ${effDim} (0% crop · aspect preserved${tokStr})`;
           openMediaLightbox(effPreviewUrl, "image", cap);
         } else if (url) {
           openMediaLightbox(url, item.type || "image", `${item.label || item.filename} ${item.width ? `(${item.width}x${item.height})` : ""}`);
@@ -1653,17 +1820,17 @@ function attachDirectorPanel(node) {
 
       const sub = document.createElement("div");
       sub.className = "crafty-ref-sub";
-      const tag = item.type === "video" ? "<Video>" : item.type === "audio" ? "<Audio>" : `<Image ${++imgCounter}>`;
+      const tag = tags[idx] || "Off:";
       const effW = item._eff_w || item.width;
       const effH = item._eff_h || item.height;
-      const shrunk = isImage && item.width && item._eff_w && (item._eff_w !== item.width || item._eff_h !== item.height);
+      const shrunk = item.width && item._eff_w && (item._eff_w !== item.width || item._eff_h !== item.height);
       const dims = shrunk
         ? ` · ${item.width}x${item.height}→${effW}x${effH}`
         : (effW && effH ? ` · ${effW}x${effH}` : "");
       const tokNum = item.enabled === false ? 0 : (item._eff_tok ?? item.h3_tokens ?? 0);
       const toks = tokNum ? ` · ${tokNum.toLocaleString()} tok` : "";
       sub.textContent = `${tag} ${item.filename}${dims}${toks}`;
-      sub.title = shrunk
+      sub.title = shrunk && isImage
         ? `Original ${item.width}x${item.height} -> H3 receives ${effW}x${effH} (Lanczos aspect-preserved, 0% crop). Click thumbnail to inspect exact pixels.`
         : sub.textContent;
       meta.append(labelInput, sub);
@@ -1675,7 +1842,7 @@ function attachDirectorPanel(node) {
         const capSel = document.createElement("select");
         capSel.className = "crafty-dir-select";
         capSel.style.cssText = "padding:1px 3px; font-size:10px; width:58px;";
-        capSel.title = "Non-destructive per-ref short-edge cap before H3 encodes (0% crop, Lanczos aspect-preserved). Switch back to Auto/2048/1024 anytime — source file on disk is never overwritten.";
+        capSel.title = "Non-destructive per-ref short-edge cap before H3 encodes (0% crop, Lanczos aspect-preserved). Switch back to Auto/2048/1024 anytime: the source file on disk is never overwritten.";
         for (const [val, lbl] of [[0, "Auto"], [2048, "2048"], [1024, "1024"], [768, "768"], [512, "512"], [384, "384"]]) {
           const opt = document.createElement("option");
           opt.value = String(val);
@@ -1732,6 +1899,8 @@ function attachDirectorPanel(node) {
       rmList.appendChild(empty);
       return;
     }
+    const tags = refTags(state.cast_items, state.refmods).refmods;
+    shownRefmodTags = tags.join();
     state.refmods.forEach((rm, idx) => {
       const card = document.createElement("div");
       card.className = `crafty-rm-card${rm.enabled === false ? " disabled" : ""}`;
@@ -1750,7 +1919,9 @@ function attachDirectorPanel(node) {
       nameWrap.style.minWidth = "0";
       const tag = document.createElement("div");
       tag.style.cssText = "font-weight:700; color:#38bdf8; font-size:10px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;";
-      tag.textContent = `<RefMod ${idx + 1}:${rm.label || rm.name}>`;
+      const title = rm.label || rm.name;
+      tag.textContent = rm.enabled === false ? `Off: ${title}` : tags[idx] ? `${tags[idx]}(${title.split("/").pop().slice(0, 6).trim()})` : title;
+      tag.title = `${title}. Each photo in a RefMod takes one of the 9 pictures that H3 reads.`;
       const fname = document.createElement("div");
       fname.className = "crafty-ref-sub";
       fname.textContent = rm.name;
@@ -1768,6 +1939,7 @@ function attachDirectorPanel(node) {
       slider.step = "0.05";
       slider.value = String(rm.strength ?? 1.0);
       slider.style.width = "74px";
+      slider.title = "Less strength sends its photos smaller: fewer tokens and less pull, still sharp.";
       slider.oninput = () => {
         rm.strength = Number(slider.value);
         valLbl.textContent = rm.strength.toFixed(2);
@@ -1905,9 +2077,8 @@ function attachDirectorPanel(node) {
           method: "POST",
           body: fd,
         });
-        const t = file.type.startsWith("video/") ? "video" : file.type.startsWith("audio/") ? "audio" : "image";
         state.cast_items.push({
-          type: t,
+          type: res.type || "image",
           filename: res.filename,
           abs_path: res.abs_path,
           width: res.width || 0,
@@ -1920,7 +2091,9 @@ function attachDirectorPanel(node) {
       renderCastList();
       syncStateToWidget();
     } catch (err) {
-      alert(`Add file failed: ${err.message}`);
+      sayError("That file could not be added", err);
+      renderCastList(); // the files before it did make it
+      syncStateToWidget();
     } finally {
       localFileInput.value = "";
       addFileBtn.disabled = false;
@@ -2041,24 +2214,18 @@ function attachDirectorPanel(node) {
   };
 
   // Attach DOM Widget onto the LiteGraph Node
-  const domWidget = node.addDOMWidget("crafty_director_panel", "div", root, {
-    serialize: false,
-    hideOnZoom: false,
-  });
-  domWidget.computeSize = (width) => [Math.max(540, width || 600), 940];
+  const fit = addPanel(node, "crafty_director_panel", root, { width: 620, minWidth: 540, height: 1040, minHeight: 480 });
 
+  node._craftyRender = () => { loadRefmodOptions(); loadContinuityClips(); };
+  whenRunEnds(node, loadContinuityClips);  // it may have saved a take
   // Expose restore hook for onConfigure
   node._craftyRestoreState = () => {
     hideAllDirectorWidgets();
     state = parseDirectorState(stateWidget.value);
     renderAll();
+    fit(true);
     loadContinuityClips();
   };
-
-  // Set default generous size if newly created
-  if (!node.size || node.size[0] < 540 || node.size[1] < 920) {
-    node.setSize([620, 1040]);
-  }
 
   renderAll();
   loadRefmodOptions();
@@ -2074,6 +2241,9 @@ function hideLoraUnderlyingWidget(w) {
   w._craftyOrigType = w.type;
   w.type = "hidden";
   w.hidden = true;
+  // ComfyUI puts a widget called "seed" on the outside of a new subgraph. Ours would be invisible there, and its old
+  // number would win over what the panel says. It leaves out what is disabled.
+  w.disabled = w.computedDisabled = true;
   w.options = { ...(w.options || {}), hidden: true };
   w.serialize = true;
   w.computedHeight = 0;
@@ -2084,71 +2254,94 @@ function hideLoraUnderlyingWidget(w) {
   }
 }
 
-function countRealPorts(node, minSlots = 1) {
-  const realIns = (node.inputs || []).filter((inp) => !inp?.widget).length;
-  const realOuts = (node.outputs || []).length;
-  return Math.max(realIns, realOuts, minSlots);
+/** What ComfyUI's refresh (R) does for a list. It passes over ours, because the widgets behind our panels are hidden. */
+function refreshPanelLists(node, defs) {
+  const { required, optional } = defs?.[node.type]?.input || {};
+  for (const w of node.widgets || []) {
+    const list = (required?.[w.name] || optional?.[w.name])?.[0];
+    if (w._craftyHidden && Array.isArray(list)) w.options.values = list;
+  }
+  node._craftyRender?.();
 }
 
-function installExactDomComputeSize(node, minW, minDomFloor = 60, minSlots = 1) {
+/** Puts a panel on a node and looks after the size of that node. What you set stays, also after a reload.
+    The floor is the panel itself: a node cannot be dragged smaller than its content, and it grows with it.
+    Opening a drawer in a node that was as small as possible, and closing it again, gives the old size back.
+    `minHeight` is for a panel that scrolls: there the content may be longer than the node.
+    Call what comes back after a change to the content, and with true once a workflow has set its values. */
+function addPanel(node, name, root, { width, minWidth, height = 0, minHeight = 0 }) {
+  const vue = () => Boolean(window.LiteGraph?.vueNodesMode);
+  let content = minHeight || 60;   // height of the content alone, never of the stretched panel: that could only ever grow
+  let asked = 0;                   // the height you dragged the node to, 0 = just as tall as its content
+  let given = 0;                   // the height we set last
+
+  const panel = node.addDOMWidget(name, "div", root, {
+    serialize: false,
+    hideOnZoom: false,
+    getMinHeight: () => content + (vue() ? 0 : 20),   // the classic canvas keeps 10 px free around a panel
+  });
   node.computeSize = function (out) {
-    const slots = countRealPorts(this, minSlots);
-    const chromeH = slots * 20 + 34;
-    const h = chromeH + Math.max(40, Math.ceil(typeof minDomFloor === "function" ? minDomFloor() : minDomFloor));
-    if (out) {
-      out[0] = minW;
-      out[1] = h;
-      return out;
-    }
-    return [minW, h];
+    const size = Object.getPrototypeOf(this).computeSize.call(this, out);
+    size[0] = Math.max(size[0], minWidth);
+    if (!vue()) size[1] -= 12;   // air that ComfyUI adds under its own widgets
+    return size;
   };
-}
+  const floor = () => node.computeSize()[1];
 
-function bindAutoFitResize(node, root, minW, getDomHeight, minSlots = 1, gapPx = 4, padPx = 12) {
-  const fit = () => {
-    const slots = countRealPorts(node, minSlots);
-    const chromeH = slots * 20 + 36;
-    const measured = measureVisibleChildrenHeight(root, gapPx, padPx);
-    const contentH = measured > 30 ? measured + 6 : getDomHeight();
-    const curW = Math.max(node.size?.[0] || minW, minW);
-    const targetH = chromeH + contentH;
-    if (Math.abs((node.size?.[1] || 0) - targetH) > 2) {
-      node.setSize([curW, targetH]);
-      if (node.graph) node.graph.setDirtyCanvas(true, true);
+  function measure() {
+    if (minHeight) return minHeight;
+    // A node that is off screen has its panel nowhere on the page. Then it is measured in a hidden corner.
+    const corner = root.isConnected ? null : document.createElement("div");
+    if (corner) {
+      corner.style.cssText = `position:fixed; left:-9999px; top:0; visibility:hidden; width:${Math.max(node.size[0], minWidth) - 20}px`;
+      corner.append(root);
+      document.body.append(corner);
     }
-  };
-  // One-shot ResizeObserver on initial mount ONLY -> disconnects immediately after first real paint
-  // so the user can always freely resize the node manually!
-  if (typeof ResizeObserver === "function" && !root._craftyRO) {
-    const ro = new ResizeObserver(() => {
-      const m = measureVisibleChildrenHeight(root, gapPx, padPx);
-      if (m > 30) {
-        fit();
-        ro.disconnect();
-      }
-    });
-    for (const ch of root.children) ro.observe(ch);
-    root._craftyRO = ro;
+    const { height: h, flex } = root.style;
+    const top = root.scrollTop;
+    root.style.height = "auto";
+    root.style.flex = "none";
+    const tall = root.offsetHeight;
+    root.style.height = h;
+    root.style.flex = flex;
+    if (top) root.scrollTop = top;
+    if (corner) { root.remove(); corner.remove(); }
+    return tall;
   }
-  return () => {
-    fit();
-    requestAnimationFrame(fit);
-  };
-}
+  function noticeDrag() {
+    if (Math.abs(node.size[1] - given) > 1) asked = node.size[1] > floor() + 2 ? node.size[1] : 0;
+  }
+  function fit(loaded = false) {
+    const tall = measure();
+    if (!tall) return;   // on the page, but not shown right now
+    if (!loaded) noticeDrag();
+    content = tall;
+    const [least, low] = node.computeSize();
+    if (loaded) asked = node.properties?.crafty_fit || node.size[1] <= low + 2 ? 0 : node.size[1];
+    const size = [Math.max(node.size[0], least), Math.max(asked, low)];
+    given = size[1];
+    if (size[0] !== node.size[0] || Math.abs(size[1] - node.size[1]) > 1) node.setSize(size);
+    if (node.graph) node.graph.setDirtyCanvas(true, true);
+  }
 
-function measureVisibleChildrenHeight(root, gapPx = 5, padPx = 16) {
-  let sum = padPx;
-  let count = 0;
-  for (const ch of root.children) {
-    if (ch.style.display === "none") continue;
-    const h = Math.ceil(ch.offsetHeight || 0);
-    if (h > 0) {
-      sum += h;
-      count++;
-    }
+  // Remembered in the workflow, so that a drawer that was open while saving does not leave a tall, empty node.
+  const onSerialize = node.onSerialize;
+  node.onSerialize = function (saved) {
+    onSerialize?.apply(this, arguments);
+    noticeDrag();
+    saved.properties = { ...saved.properties, crafty_fit: !asked };
+  };
+  // Text wraps when the node gets narrow, and the lists fill in later.
+  if (typeof ResizeObserver === "function") {
+    const watch = new ResizeObserver(() => requestAnimationFrame(() => { if (root.isConnected) fit(); }));
+    for (const part of root.children) watch.observe(part);
   }
-  if (count > 1) sum += (count - 1) * gapPx;
-  return count > 0 ? sum : 0;
+
+  content = measure() || content;
+  const [least, low] = node.computeSize();
+  node.setSize([Math.max(width, least), Math.max(height, low)]);
+  given = height > low ? 0 : low;
+  return fit;
 }
 
 function attachLoraStackerUI(node) {
@@ -2170,6 +2363,8 @@ function attachLoraStackerUI(node) {
   function hideAllLoraWidgets() {
     for (const i of SLOTS) {
       const s = getSlotWidgets(i);
+      // ComfyUI refuses to queue when a file is gone, even in a slot that is switched off
+      if (s.lora) s.lora.serializeValue = () => (s.enabled?.value === false ? "None" : s.lora.value);
       hideLoraUnderlyingWidget(s.lora);
       hideLoraUnderlyingWidget(s.strength);
       hideLoraUnderlyingWidget(s.enabled);
@@ -2180,7 +2375,7 @@ function attachLoraStackerUI(node) {
 
   const root = document.createElement("div");
   root.className = "crafty-lora-root";
-  root.addEventListener("keydown", (e) => e.stopPropagation());
+  keepKeys(root);
   root.addEventListener("wheel", (e) => e.stopPropagation(), { passive: true });
 
   const rowsWrap = document.createElement("div");
@@ -2213,14 +2408,9 @@ function attachLoraStackerUI(node) {
     return [...SLOTS];
   }
 
-  function getLoraOptions(slotW) {
-    const firstW = getSlotWidgets(1).lora;
-    const raw = (slotW && slotW.options && Array.isArray(slotW.options.values))
-      ? slotW.options.values
-      : (firstW && firstW.options && Array.isArray(firstW.options.values))
-        ? firstW.options.values
-        : ["None"];
-    return raw.length ? raw : ["None"];
+  function getLoraOptions() {
+    const names = getSlotWidgets(1).lora?.options?.values;
+    return Array.isArray(names) && names.length ? names : ["None"];
   }
 
   function fireWidgetChange(w, val) {
@@ -2232,27 +2422,21 @@ function attachLoraStackerUI(node) {
     if (node.graph) node.graph.setDirtyCanvas(true, true);
   }
 
-  const domWidget = node.addDOMWidget("crafty_lora_ui", "div", root, {
-    serialize: false,
-    hideOnZoom: false,
-    getMinHeight: () => 80,
-  });
-
-  function calcPanelHeight() {
-    const rows = Math.max(1, visibleSlots.length);
-    const measured = measureVisibleChildrenHeight(root, 5, 14);
-    return measured > 80 ? measured + 6 : 18 + rows * 34 + 24;
-  }
-
-  installExactDomComputeSize(node, 320, 80, 2);
-  const resizeNodeToFit = bindAutoFitResize(node, root, 415, calcPanelHeight, 2, 5, 14);
-
   function renderRows() {
     rowsWrap.innerHTML = "";
     const activeCount = SLOTS.filter((i) => {
       const s = getSlotWidgets(i);
       return isSlotActive(i) && s.enabled?.value !== false;
     }).length;
+
+    const opts = getLoraOptions();
+    let list = document.getElementById("crafty-loras");  // one for all, with the files that ComfyUI has now
+    if (!list) {
+      list = document.createElement("datalist");
+      list.id = "crafty-loras";
+      document.body.appendChild(list);
+    }
+    list.replaceChildren(...opts.map((name) => new Option("", name)));
 
     for (const slotIdx of visibleSlots) {
       const s = getSlotWidgets(slotIdx);
@@ -2276,29 +2460,31 @@ function attachLoraStackerUI(node) {
         renderRows();
       };
 
-      // 2. LoRA <select>
-      const sel = document.createElement("select");
-      sel.className = "crafty-dir-select";
+      // 2. The LoRA. Click for the whole list, or type any part of a name
+      const sel = document.createElement("input");
+      sel.className = "crafty-dir-input";
       sel.style.cssText = "width:100%; min-width:0; text-overflow:ellipsis;";
-      sel.title = `LoRA #${slotIdx}`;
-      const opts = getLoraOptions(s.lora);
-      const hasCurrent = opts.includes(curLora);
-      if (!hasCurrent && curLora) {
-        const extra = document.createElement("option");
-        extra.value = curLora;
-        extra.textContent = curLora;
-        sel.appendChild(extra);
-      }
-      for (const name of opts) {
-        const opt = document.createElement("option");
-        opt.value = name;
-        opt.textContent = name;
-        sel.appendChild(opt);
-      }
-      sel.value = curLora;
+      sel.setAttribute("list", "crafty-loras");
+      const shown = !isSlotActive(slotIdx) ? "" : opts.includes(curLora) ? curLora : `${curLora} (not found)`;
+      sel.value = shown;
+      sel.placeholder = "None";
+      sel.title = shown || `LoRA #${slotIdx}`;
+      sel.onfocus = () => {
+        sel.placeholder = shown || "Type a part of its name";
+        sel.value = "";
+        try { sel.showPicker(); } catch {}
+      };
       sel.onchange = () => {
-        fireWidgetChange(s.lora, sel.value);
+        const text = sel.value.trim().toLowerCase();
+        const hits = text ? opts.filter((name) => name.toLowerCase().includes(text)) : [];
+        const picked = hits.find((name) => name.toLowerCase() === text) || (hits.length === 1 && hits[0]);
+        if (!picked) return;
+        fireWidgetChange(s.lora, picked);
         renderRows();
+      };
+      sel.onblur = () => {
+        sel.value = shown;
+        sel.placeholder = "None";
       };
 
       // 3. Strength slider + number (-2..2 step 0.05)
@@ -2366,24 +2552,22 @@ function attachLoraStackerUI(node) {
     if (!nextSlot) return;
     visibleSlots.push(nextSlot);
     renderRows();
-    resizeNodeToFit();
+    fit();
   };
 
+  node._craftyRender = renderRows;
   node._craftySyncLoraUI = () => {
     hideAllLoraWidgets();
     visibleSlots = computeInitialVisibleSlots();
     renderRows();
-    resizeNodeToFit();
+    fit(true);
   };
 
   visibleSlots = computeInitialVisibleSlots();
   renderRows();
-  resizeNodeToFit();
+  const fit = addPanel(node, "crafty_lora_ui", root, { width: 415, minWidth: 320 });
 }
 
-// ---------------------------------------------------------------------------
-// Inline Video Preview on CraftyVideoCombine
-// ---------------------------------------------------------------------------
 function buildComfyViewUrl(info) {
   if (!info || !info.filename) return "";
   const qs = new URLSearchParams({
@@ -2394,95 +2578,6 @@ function buildComfyViewUrl(info) {
   });
   const viewPath = `/view?${qs.toString()}`;
   return api && typeof api.apiURL === "function" ? api.apiURL(viewPath) : viewPath;
-}
-
-function attachVideoCombinePreview(node) {
-  ensureStyles();
-  if (node._craftyVideoPreviewAttached) return;
-  node._craftyVideoPreviewAttached = true;
-
-  const root = document.createElement("div");
-  root.className = "crafty-vid-root";
-  root.style.display = "none";
-  root.addEventListener("wheel", (e) => e.stopPropagation(), { passive: true });
-
-  const mediaSlot = document.createElement("div");
-  const bar = document.createElement("div");
-  bar.className = "crafty-vid-bar";
-
-  const fnameEl = document.createElement("span");
-  fnameEl.className = "crafty-vid-fname";
-
-  const openLink = document.createElement("a");
-  openLink.className = "crafty-vid-link";
-  openLink.target = "_blank";
-  openLink.rel = "noopener";
-  openLink.textContent = "Open ↗";
-
-  const dlLink = document.createElement("a");
-  dlLink.className = "crafty-vid-link";
-  dlLink.textContent = "⬇ Save";
-
-  bar.append(fnameEl, openLink, dlLink);
-  root.append(mediaSlot, bar);
-
-  let hasVideo = false;
-  const domWidget = node.addDOMWidget("crafty_video_preview", "div", root, {
-    serialize: false,
-    hideOnZoom: false,
-  });
-  domWidget.computeSize = (width) => (hasVideo ? [Math.max(300, width || 340), 252] : [0, -4]);
-
-  node._craftySetVideoPreview = (info) => {
-    if (!info || !info.filename) return;
-    const url = buildComfyViewUrl(info);
-    if (!url) return;
-
-    hasVideo = true;
-    root.style.display = "flex";
-    mediaSlot.innerHTML = "";
-
-    const fmt = String(info.format || "video/mp4").toLowerCase();
-    if (fmt.startsWith("image/")) {
-      const img = document.createElement("img");
-      img.className = "crafty-vid-player";
-      img.src = url;
-      img.onclick = () => openMediaLightbox(url, "image", info.filename);
-      mediaSlot.appendChild(img);
-    } else {
-      const vid = document.createElement("video");
-      vid.className = "crafty-vid-player";
-      vid.src = url;
-      vid.controls = true;
-      vid.autoplay = true;
-      vid.loop = true;
-      vid.muted = true;
-      vid.playsInline = true;
-      mediaSlot.appendChild(vid);
-      vid.play().catch(() => {});
-    }
-
-    const relLabel = info.subfolder ? `${info.subfolder}/${info.filename}` : info.filename;
-    fnameEl.textContent = relLabel;
-    fnameEl.title = relLabel;
-    openLink.href = url;
-    dlLink.href = url;
-    dlLink.download = info.filename;
-
-    node.properties = node.properties || {};
-    node.properties._craftyLastVideo = {
-      filename: info.filename,
-      subfolder: info.subfolder || "",
-      type: info.type || "output",
-      format: info.format || "video/mp4",
-    };
-
-    const curW = Math.max(node.size?.[0] || 360, 340);
-    const curH = node.size?.[1] || 200;
-    const minH = Math.max(curH, 420);
-    node.setSize([curW, minH]);
-    if (node.graph) node.graph.setDirtyCanvas(true, true);
-  };
 }
 
 // ---------------------------------------------------------------------------
@@ -2514,7 +2609,6 @@ const CRAFTY_WIDGET_LABELS = {
   },
   CraftyContinuityVault: {
     save_checkpoint: "Save Checkpoint",
-    trim_overlap_for_segment: "Trim Overlap Frames",
   },
   CraftyHiResRegen: {
     enabled: "Hi-Res Regen",
@@ -2553,6 +2647,9 @@ const CRAFTY_WIDGET_LABELS = {
     context_windows: "Context Windows",
     context_length: "Context Length (f)",
     context_overlap: "Context Overlap (f)",
+    evict_te_from_ram: "Evict TE from RAM",
+    regen_pieces: "Hi-Res Pieces",
+    small_first_steps: "Small First Steps",
   },
 };
 
@@ -2572,7 +2669,7 @@ function attachSamplerEngineUI(node) {
     "regen_lora_strength", "regen_refine_start", "regen_refine_strength",
     "attention_backend", "headgroup_tuning", "head_groups", "block_input",
     "chunk_feed_forward", "chunk_tokens", "final_layer",
-    "context_windows", "context_length", "context_overlap",
+    "context_windows", "context_length", "context_overlap", "evict_te_from_ram", "regen_pieces", "small_first_steps",
   ];
 
   function getW(name) {
@@ -2606,7 +2703,8 @@ function attachSamplerEngineUI(node) {
 
   const root = document.createElement("div");
   root.className = "crafty-eng-root";
-  root.addEventListener("keydown", (e) => e.stopPropagation());
+  keepKeys(root);
+  root.addEventListener("change", () => renderEngineUI());
   root.addEventListener("wheel", (e) => e.stopPropagation(), { passive: true });
 
   function mkField(labelText, inputEl, tip) {
@@ -2661,11 +2759,14 @@ function attachSamplerEngineUI(node) {
 
   const mainRow1 = document.createElement("div");
   mainRow1.className = "crafty-eng-grid3";
+  mainRow1.style.gridTemplateColumns = "0.55fr 1fr 1fr 1fr";
   const stepsInp = mkNum(1, 60, 1, "Pass 1 steps: 8 for TriPRISM / LightX2V Turbo-Fusion; 5–6 for SenseNova / LCM; 25–30 for base non-turbo.");
+  const smallInp = mkNum(0, 59, 1, "How many of these steps run small first: at 864x480 for 1376x768. 4 of 8 saves about 40% of the draft's time (calculated). More than half makes faces soft, 0 is off.");
   const samplerSel = mkSelect("Pass 1 sampler: euler for TriPRISM & Turbo-Fusion; lcm for SenseNova; res_multistep for non-turbo base.");
   const schedSel = mkSelect("Noise schedule: simple for TriPRISM & Turbo-Fusion; beta57 for lcm / SenseNova.");
   mainRow1.append(
     mkField("Steps", stepsInp, stepsInp.title),
+    mkField("Small first", smallInp, smallInp.title),
     mkField("Sampler", samplerSel, samplerSel.title),
     mkField("Scheduler", schedSel, schedSel.title)
   );
@@ -2688,7 +2789,7 @@ function attachSamplerEngineUI(node) {
   const cleanLbl = document.createElement("span");
   cleanLbl.className = "crafty-scale-lbl";
   cleanLbl.textContent = "✨ Pure Clean Finish";
-  cleanLbl.title = "Runs the final N steps of Pass 1 on the Clean Base model (0 LoRAs) — strips LoRA grain and speeds up finishing steps.";
+  cleanLbl.title = "Runs the final N steps of Pass 1 on the Clean Base model (0 LoRAs). Strips LoRA grain and speeds up finishing steps.";
   const cleanPill = document.createElement("button");
   cleanPill.type = "button";
   cleanPill.className = "crafty-lora-pill on";
@@ -2801,13 +2902,15 @@ function attachSamplerEngineUI(node) {
   );
 
   const regenRow3 = document.createElement("div");
-  regenRow3.className = "crafty-eng-grid2";
+  regenRow3.className = "crafty-eng-grid3";
   const refineStartInp = mkNum(0, 0.9094, 0.01, "Open-H3-Regenerate-2K starting noise (2 unshifted Euler steps): 0.55 = tight composition lock; 0.70 = official 2-step; 0.0 = uses Tail Denoise on 3-step schedule.");
   const tailDenoiseInp = mkNum(0, 1, 0.01, "Fallback 3-step schedule tail denoise (only active when Refine Start = 0.0; ignored when Refine Start > 0).");
-  const tailDenoiseWrap = mkField("Tail Denoise (0.0 Start)", tailDenoiseInp, tailDenoiseInp.title);
+  const tailDenoiseWrap = mkField("Tail Denoise", tailDenoiseInp, tailDenoiseInp.title);
+  const piecesSel = mkSelect("How the Hi-Res pass is cut, so that no piece is bigger than the draft was. Auto: 1080p in one picture, 2K in 4 blended tiles, long clips in windows. Whole picture: cut in time only, worth a try when a face sits right in the middle in 2K. Off: everything at once, for 24 GB cards.");
   regenRow3.append(
-    mkField("Refine Start (Noise)", refineStartInp, refineStartInp.title),
-    tailDenoiseWrap
+    mkField("Refine Start", refineStartInp, refineStartInp.title),
+    tailDenoiseWrap,
+    mkField("Pieces", piecesSel, piecesSel.title)
   );
 
   regenBody.append(regenRow1, regenRow2, regenRow3);
@@ -2871,7 +2974,7 @@ function attachSamplerEngineUI(node) {
   const ctxRow = document.createElement("div");
   ctxRow.className = "crafty-eng-grid3";
   const ctxModeSel = mkSelect("MiniMaxH3ContextWindows sliding-window chunking for very long clips (>10s). Off (default) renders the full Showrunner clip in one shot without slicing.");
-  const ctxLenInp = mkNum(22, 16384, 17, "Sliding window chunk size (only used when Context Win is On / Auto >10s — NOT your clip duration! Showrunner Director sets clip duration). 124f = ~5.2s window.");
+  const ctxLenInp = mkNum(22, 16384, 17, "Sliding window chunk size (only used when Context Win is On / Auto >10s, NOT your clip duration! Showrunner Director sets clip duration). 124f = ~5.2s window.");
   const ctxOvInp = mkNum(5, 1024, 17, "Overlap between adjacent sliding windows (only used when Context Win is On / Auto >10s). 39f = ~1.6s overlap.");
   const ctxLenField = mkField("Win Chunk (f)", ctxLenInp, ctxLenInp.title);
   const ctxOvField = mkField("Win Overlap (f)", ctxOvInp, ctxOvInp.title);
@@ -2881,7 +2984,20 @@ function attachSamplerEngineUI(node) {
     ctxOvField
   );
 
-  advBody.append(advRow1, manualQkvBox, ctxRow);
+  const evictRow = document.createElement("div");
+  evictRow.style.cssText = "display:flex; align-items:center; justify-content:space-between; gap:8px; padding-top:4px; border-top:1px solid #1e293b;";
+  const evictLbl = document.createElement("span");
+  evictLbl.style.cssText = "font-size:10px; color:#94a3b8;";
+  evictLbl.textContent = "Evict TE from RAM before sampling";
+  evictLbl.title = "Frees 9 GB (Qwen3.5-9B) or 18 GB (Qwen3-VL-32B) before H3 runs. Leave it on unless this PC has 64 GB of RAM or more.";
+  const evictTePill = document.createElement("button");
+  evictTePill.type = "button";
+  evictTePill.className = "crafty-lora-pill off";
+  evictTePill.style.height = "22px";
+  evictTePill.title = evictLbl.title;
+  evictRow.append(evictLbl, evictTePill);
+
+  advBody.append(advRow1, manualQkvBox, ctxRow, evictRow);
   advSec.append(advHdr, advBody);
 
   root.append(mainSec, sparkSec, regenSec, advSec);
@@ -2889,28 +3005,9 @@ function attachSamplerEngineUI(node) {
   let regenOpen = Boolean(getV("enable_hires_regen", false));
   let advOpen = false;
 
-  function calcEngineHeight() {
-    let est = 326; // Main Pass + Spark-Attn + Hi-Res Regen (1-line) + Advanced (1-line)
-    if (regenOpen) est += 150;
-    if (advOpen) {
-      est += 116;
-      if (String(getV("headgroup_tuning", "auto")) === "manual") est += 112;
-    }
-    const measured = measureVisibleChildrenHeight(root, 5, 14);
-    return measured > 160 ? measured + 6 : est;
-  }
-
-  const domWidget = node.addDOMWidget("crafty_engine_ui", "div", root, {
-    serialize: false,
-    hideOnZoom: false,
-    getMinHeight: () => 120,
-  });
-
-  installExactDomComputeSize(node, 320, 120, 8);
-  const resizeEngineNode = bindAutoFitResize(node, root, 415, calcEngineHeight, 8, 4, 12);
-
   function renderEngineUI() {
     stepsInp.value = String(getV("steps", 8));
+    smallInp.value = String(getV("small_first_steps", 0));
     fillSelect(samplerSel, getOpts("sampler_name", ["euler", "lcm", "res_multistep"]), getV("sampler_name", "euler"));
     fillSelect(schedSel, getOpts("scheduler", ["simple", "beta57", "beta"]), getV("scheduler", "simple"));
     vShiftInp.value = String(getV("video_shift", 12.0));
@@ -2924,8 +3021,8 @@ function attachSamplerEngineUI(node) {
     cleanStepsInp.disabled = !pcfOn;
     cleanRight.classList.toggle("crafty-eng-dimmed", !pcfOn);
 
-    const spMode = String(getV("spark_mode", "Both Passes"));
-    fillSelect(sparkModeSel, getOpts("spark_mode", ["Both Passes", "Pass 1 Only", "Pass 2 (Regen) Only", "Off"]), spMode);
+    const spMode = String(getV("spark_mode", "Auto"));
+    fillSelect(sparkModeSel, getOpts("spark_mode", ["Auto", "Pass 1 Only", "Both Passes", "Pass 2 (Regen) Only", "Off"]), spMode);
     sparkKeepInp.value = String(getV("spark_keep_percent", 25.0));
     sparkStartInp.value = String(getV("spark_start_percent", 0.2));
     const spOff = spMode === "Off";
@@ -2952,6 +3049,7 @@ function attachSamplerEngineUI(node) {
     regenStrInp.value = String(getV("regen_lora_strength", 0.5));
     refineStartInp.value = String(regStart);
     tailDenoiseInp.value = String(getV("regen_refine_strength", 0.42));
+    fillSelect(piecesSel, getOpts("regen_pieces", ["Auto", "Whole picture", "Off"]), getV("regen_pieces", "Auto"));
     tailDenoiseWrap.classList.toggle("crafty-eng-dimmed", regStart > 0.001);
 
     const attnVal = String(getV("attention_backend", "comfy kitchen attention"));
@@ -2975,30 +3073,38 @@ function attachSamplerEngineUI(node) {
     ctxLenField.classList.toggle("crafty-eng-dimmed", ctxOff);
     ctxOvField.classList.toggle("crafty-eng-dimmed", ctxOff);
 
+    const evictOn = Boolean(getV("evict_te_from_ram", true));
+    evictTePill.className = `crafty-lora-pill ${evictOn ? "on" : "off"}`;
+    evictTePill.textContent = evictOn ? "ON" : "OFF";
+
     const attnShort = attnVal.includes("kitchen") ? "CK INT8" : "PyTorch";
     const ctxShort = ctxOff ? "Ctx Off" : `Ctx ${ctxVal} (${ctxLenInp.value}f)`;
-    advBadge.textContent = `${attnShort} · QKV ${qkvVal} · ${ctxShort}`;
+    advBadge.textContent = `${attnShort} · QKV ${qkvVal} · ${ctxShort}${evictOn ? "" : " · TE stays in RAM"}`;
     advArrow.textContent = advOpen ? "▾" : "▸";
     advBody.style.display = advOpen ? "flex" : "none";
     manualQkvBox.style.display = qkvVal === "manual" ? "flex" : "none";
   }
 
   // Event bindings
-  stepsInp.onchange = () => setV("steps", Math.max(1, Math.min(60, Math.round(Number(stepsInp.value) || 8))));
+  stepsInp.onchange = () => setV("steps", Math.max(1, Math.min(60, Math.round(typed(stepsInp, 8)))));
+  smallInp.onchange = () => {
+    const most = getV("steps", 8) - 1 - (getV("pure_clean_finish", false) ? getV("pure_finish_steps", 2) : 0);
+    setV("small_first_steps", Math.max(0, Math.min(most, Math.round(typed(smallInp, 0)))));
+  };
   samplerSel.onchange = () => setV("sampler_name", samplerSel.value);
   schedSel.onchange = () => setV("scheduler", schedSel.value);
-  vShiftInp.onchange = () => setV("video_shift", Math.max(1, Math.min(30, Number(vShiftInp.value) || 12)));
-  aShiftInp.onchange = () => setV("audio_shift", Math.max(0.5, Math.min(15, Number(aShiftInp.value) || 3)));
-  denoiseInp.onchange = () => setV("denoise", Math.max(0.05, Math.min(1, Number(denoiseInp.value) || 1)));
+  vShiftInp.onchange = () => setV("video_shift", Math.max(1, Math.min(30, typed(vShiftInp, 12))));
+  aShiftInp.onchange = () => setV("audio_shift", Math.max(0.5, Math.min(15, typed(aShiftInp, 3))));
+  denoiseInp.onchange = () => setV("denoise", Math.max(0.05, Math.min(1, typed(denoiseInp, 1))));
   cleanPill.onclick = (e) => {
     e.stopPropagation();
     setV("pure_clean_finish", !Boolean(getV("pure_clean_finish", true)));
     renderEngineUI();
   };
-  cleanStepsInp.onchange = () => setV("pure_finish_steps", Math.max(1, Math.min(8, Math.round(Number(cleanStepsInp.value) || 2))));
+  cleanStepsInp.onchange = () => setV("pure_finish_steps", Math.max(1, Math.min(8, Math.round(typed(cleanStepsInp, 2)))));
 
   sparkModeSel.onchange = () => { setV("spark_mode", sparkModeSel.value); renderEngineUI(); };
-  sparkKeepInp.onchange = () => setV("spark_keep_percent", Math.max(5, Math.min(95, Number(sparkKeepInp.value) || 25)));
+  sparkKeepInp.onchange = () => setV("spark_keep_percent", Math.max(5, Math.min(95, typed(sparkKeepInp, 25))));
   sparkStartInp.onchange = () => setV("spark_start_percent", Math.max(0, Math.min(1, Number(sparkStartInp.value) || 0)));
 
   regenPill.onclick = (e) => {
@@ -3007,14 +3113,14 @@ function attachSamplerEngineUI(node) {
     setV("enable_hires_regen", next);
     regenOpen = next;
     renderEngineUI();
-    resizeEngineNode();
+    fit();
   };
   regenHdr.onclick = (e) => {
     if (e.target === regenPill) return;
     e.stopPropagation();
     regenOpen = !regenOpen;
     renderEngineUI();
-    resizeEngineNode();
+    fit();
   };
   for (const [t, b] of Object.entries(targetBtns)) {
     b.onclick = (e) => {
@@ -3029,23 +3135,24 @@ function attachSamplerEngineUI(node) {
     renderEngineUI();
   };
   regenLoraSel.onchange = () => setV("regen_refiner_lora", regenLoraSel.value);
-  regenStrInp.onchange = () => setV("regen_lora_strength", Math.max(0, Math.min(2, Number(regenStrInp.value) || 0.5)));
+  regenStrInp.onchange = () => setV("regen_lora_strength", Math.max(0, Math.min(2, typed(regenStrInp, 0.5))));
   refineStartInp.onchange = () => {
     setV("regen_refine_start", Math.max(0, Math.min(0.9094, Number(refineStartInp.value) || 0)));
     renderEngineUI();
   };
-  tailDenoiseInp.onchange = () => setV("regen_refine_strength", Math.max(0, Math.min(1, Number(tailDenoiseInp.value) || 0.42)));
+  tailDenoiseInp.onchange = () => setV("regen_refine_strength", Math.max(0, Math.min(1, typed(tailDenoiseInp, 0.42))));
+  piecesSel.onchange = () => setV("regen_pieces", piecesSel.value);
 
   advHdr.onclick = (e) => {
     e.stopPropagation();
     advOpen = !advOpen;
     renderEngineUI();
-    resizeEngineNode();
+    fit();
   };
   attnSel.onchange = () => { setV("attention_backend", attnSel.value); renderEngineUI(); };
-  qkvTuneSel.onchange = () => { setV("headgroup_tuning", qkvTuneSel.value); renderEngineUI(); resizeEngineNode(); };
-  hgInp.onchange = () => setV("head_groups", Math.max(1, Math.min(56, Math.round(Number(hgInp.value) || 7))));
-  chunkTokInp.onchange = () => setV("chunk_tokens", Math.max(256, Math.min(262144, Math.round(Number(chunkTokInp.value) || 4096))));
+  qkvTuneSel.onchange = () => { setV("headgroup_tuning", qkvTuneSel.value); renderEngineUI(); fit(); };
+  hgInp.onchange = () => setV("head_groups", Math.max(1, Math.min(56, Math.round(typed(hgInp, 7)))));
+  chunkTokInp.onchange = () => setV("chunk_tokens", Math.max(256, Math.min(262144, Math.round(typed(chunkTokInp, 4096)))));
   chunkFfPill.onclick = (e) => {
     e.stopPropagation();
     setV("chunk_feed_forward", !Boolean(getV("chunk_feed_forward", true)));
@@ -3054,18 +3161,24 @@ function attachSamplerEngineUI(node) {
   blockInSel.onchange = () => setV("block_input", blockInSel.value);
   finalLayerSel.onchange = () => setV("final_layer", finalLayerSel.value);
   ctxModeSel.onchange = () => { setV("context_windows", ctxModeSel.value); renderEngineUI(); };
-  ctxLenInp.onchange = () => setV("context_length", Math.max(22, Math.min(16384, Math.round(Number(ctxLenInp.value) || 124))));
-  ctxOvInp.onchange = () => setV("context_overlap", Math.max(5, Math.min(1024, Math.round(Number(ctxOvInp.value) || 39))));
+  ctxLenInp.onchange = () => setV("context_length", Math.max(22, Math.min(16384, Math.round(typed(ctxLenInp, 124)))));
+  ctxOvInp.onchange = () => setV("context_overlap", Math.max(5, Math.min(1024, Math.round(typed(ctxOvInp, 39)))));
+  evictTePill.onclick = (e) => {
+    e.stopPropagation();
+    setV("evict_te_from_ram", !Boolean(getV("evict_te_from_ram", true)));
+    renderEngineUI();
+  };
 
+  node._craftyRender = renderEngineUI;
   node._craftySyncEngineUI = () => {
     hideAllEngineWidgets();
     regenOpen = Boolean(getV("enable_hires_regen", false));
     renderEngineUI();
-    resizeEngineNode();
+    fit(true);
   };
 
   renderEngineUI();
-  resizeEngineNode();
+  const fit = addPanel(node, "crafty_engine_ui", root, { width: 415, minWidth: 320 });
 }
 
 // ---------------------------------------------------------------------------
@@ -3118,6 +3231,25 @@ if (api && typeof api.addEventListener === "function") {
       target._craftyLivePreviewUpdate(data);
     }
   });
+  api.addEventListener("crafty_step_progress", (e) => {
+    const data = e.detail;
+    if (!data) return;
+    let target = data.node_id != null ? findNodeByQualifiedId(app.graph, data.node_id) : null;
+    if (!target || typeof target._craftyStepProgressUpdate !== "function") {
+      const all = collectLivePreviewNodes(app.graph);
+      const leafId = data.node_id != null ? String(data.node_id).split(":").pop() : "";
+      target =
+        all.find((n) => String(n.id) === leafId) ||
+        (all.length === 1 ? all[0] : null);
+    }
+    if (target && typeof target._craftyStepProgressUpdate === "function") {
+      target._craftyStepProgressUpdate(data);
+    }
+  });
+  // Nothing runs any more. After a stop the strip went on promising "42s left".
+  api.addEventListener("status", ({ detail }) => {
+    if (detail?.exec_info?.queue_remaining === 0) for (const n of collectLivePreviewNodes(app.graph)) n._craftyStepProgressEnd();
+  });
 }
 
 function attachLivePreviewUI(node) {
@@ -3148,7 +3280,8 @@ function attachLivePreviewUI(node) {
 
   const root = document.createElement("div");
   root.className = "crafty-prev-root";
-  root.addEventListener("keydown", (e) => e.stopPropagation());
+  keepKeys(root);
+  root.addEventListener("change", () => renderPrevCfg());
   root.addEventListener("wheel", (e) => e.stopPropagation(), { passive: true });
 
   // 1-line compact header bar
@@ -3214,18 +3347,33 @@ function attachLivePreviewUI(node) {
   const cfgRow2 = document.createElement("div");
   cfgRow2.className = "crafty-eng-grid3";
   cfgRow2.append(
-    mkF("FPS", fpsInp, "Animated preview FPS (auto-synced to audio when Audio VAE is wired)."),
+    mkF("FPS", fpsInp, "Frame rate of the film. The preview shows fewer pictures, each a bit longer, so it plays at the speed of the film."),
     mkF("Quality", qualInp, "Preview compression quality (30–100)."),
     mkF("Hide Default", suppPill, "Suppress ComfyUI's tiny built-in sampler thumbnail.")
   );
   cfgBox.append(cfgRow1, cfgRow2);
+
+  // Thin live within-step DiT block progress strip (e.g. Block 24/50 · 48% · ~42s left)
+  const blkWrap = document.createElement("div");
+  blkWrap.style.cssText = "display:none; flex-direction:column; gap:3px; padding:2px 2px 3px;";
+  const blkRow = document.createElement("div");
+  blkRow.style.cssText = "display:flex; justify-content:space-between; align-items:center; font-size:10px; color:#94a3b8; font-family:ui-monospace,Consolas,monospace;";
+  const blkLbl = document.createElement("span");
+  const blkEta = document.createElement("span");
+  blkRow.append(blkLbl, blkEta);
+  const blkTrack = document.createElement("div");
+  blkTrack.style.cssText = "width:100%; height:4px; background:#0f172a; border-radius:999px; overflow:hidden; border:1px solid #1e293b;";
+  const blkFill = document.createElement("div");
+  blkFill.style.cssText = "width:0%; height:100%; background:linear-gradient(90deg,#38bdf8,#818cf8); transition:width 0.2s ease;";
+  blkTrack.appendChild(blkFill);
+  blkWrap.append(blkRow, blkTrack);
 
   // Big crisp preview stage
   const stage = document.createElement("div");
   stage.className = "crafty-prev-stage";
   stage.innerHTML = `<div class="crafty-prev-placeholder">👁️ Live TAEH3 Preview<br><span style="font-size:10px;color:#475569;">Streams Pass 1, Pure Clean Finish &amp; Hi-Res Regen steps live.<br>Click to zoom once active.</span></div>`;
 
-  // Compact bottom telemetry (Video Noise-ogram SVG + Audio Spectrogram — always pinned cleanly below stage)
+  // Compact bottom telemetry (Video Noise-ogram SVG + Audio Spectrogram, always pinned cleanly below stage)
   const telem = document.createElement("div");
   telem.className = "crafty-prev-telem";
   const graphSvg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
@@ -3239,14 +3387,14 @@ function attachLivePreviewUI(node) {
   specWrap.title = "Live decoded 32 kHz audio spectrogram (when Audio VAE is wired)";
   const specLbl = document.createElement("span");
   specLbl.className = "crafty-prev-spec-lbl";
-  specLbl.textContent = "Audio Spectrogram — waiting for step 1";
+  specLbl.textContent = "Audio Spectrogram: waiting for step 1";
   const specImg = document.createElement("img");
   specImg.className = "crafty-prev-spec";
   specImg.title = "Live decoded audio spectrogram";
   specWrap.append(specLbl, specImg);
 
   telem.append(graphSvg, specWrap);
-  root.append(hdr, cfgBox, stage, telem);
+  root.append(hdr, blkWrap, cfgBox, stage, telem);
 
   let cfgOpen = false;
   let lastBlobUrl = null;
@@ -3257,7 +3405,7 @@ function attachLivePreviewUI(node) {
 
   function drawNoiseGraph() {
     if (!historyPts.length) {
-      graphSvg.innerHTML = `<text x="6" y="21" fill="#475569" font-size="9" font-family="ui-monospace,Consolas,monospace">Noise-ogram (Δ cyan · σ amber) — waiting for step 1</text>`;
+      graphSvg.innerHTML = `<text x="6" y="21" fill="#475569" font-size="9" font-family="ui-monospace,Consolas,monospace">Noise-ogram (Δ cyan · σ amber): waiting for step 1</text>`;
       return;
     }
     const W = 320, H = 34, pad = 4;
@@ -3281,7 +3429,7 @@ function attachLivePreviewUI(node) {
       }
     });
     const last = historyPts[n - 1];
-    const lbl = `Δ ${Number.isFinite(last.delta) ? last.delta.toFixed(3) : "—"}  σ ${Number.isFinite(last.sigma) ? last.sigma.toFixed(3) : "—"}`;
+    const lbl = `Δ ${Number.isFinite(last.delta) ? last.delta.toFixed(3) : "-"}  σ ${Number.isFinite(last.sigma) ? last.sigma.toFixed(3) : "-"}`;
     graphSvg.innerHTML =
       (sPts.length > 1 ? `<polyline fill="none" stroke="#f59e0b" stroke-width="1.4" opacity="0.8" points="${sPts.join(" ")}"/>` : "") +
       (dPts.length > 1 ? `<polyline fill="none" stroke="#38bdf8" stroke-width="1.8" points="${dPts.join(" ")}"/>` : "") +
@@ -3314,12 +3462,13 @@ function attachLivePreviewUI(node) {
     e.stopPropagation();
     cfgOpen = !cfgOpen;
     renderPrevCfg();
+    fit();
   };
   taeSel.onchange = () => setV("tiny_vae", taeSel.value);
-  maxResInp.onchange = () => setV("max_resolution", Math.max(0, Math.min(4096, Math.round(Number(maxResInp.value) || 1024))));
-  framesInp.onchange = () => setV("preview_frames", Math.max(1, Math.min(1024, Math.round(Number(framesInp.value) || 445))));
-  fpsInp.onchange = () => setV("preview_fps", Math.max(1, Math.min(60, Math.round(Number(fpsInp.value) || 24))));
-  qualInp.onchange = () => setV("jpeg_quality", Math.max(30, Math.min(100, Math.round(Number(qualInp.value) || 80))));
+  maxResInp.onchange = () => setV("max_resolution", Math.max(0, Math.min(4096, Math.round(typed(maxResInp, 1024)))));
+  framesInp.onchange = () => setV("preview_frames", Math.max(1, Math.min(1024, Math.round(typed(framesInp, 445)))));
+  fpsInp.onchange = () => setV("preview_fps", Math.max(1, Math.min(60, Math.round(typed(fpsInp, 24)))));
+  qualInp.onchange = () => setV("jpeg_quality", Math.max(30, Math.min(100, Math.round(typed(qualInp, 80)))));
   suppPill.onclick = (e) => {
     e.stopPropagation();
     setV("suppress_default_preview", !Boolean(getV("suppress_default_preview", true)));
@@ -3331,7 +3480,30 @@ function attachLivePreviewUI(node) {
     if (lastBlobUrl) openMediaLightbox(lastBlobUrl, lastMediaType, lastCaption);
   };
 
+  node._craftyStepProgressUpdate = (data) => {
+    const pct = Math.max(0, Math.min(100, Number(data.pct) || 0));
+    const blk = Number(data.block) || 0;
+    const totB = Number(data.total_blocks) || 50;
+    const passTag = data.pass_label ? `${data.pass_label} · ` : "";
+    blkWrap.style.display = "flex";
+    blkFill.style.width = `${pct}%`;
+    blkLbl.textContent = `${passTag}Step ${data.step || 1}/${data.total || "?"} · Block ${blk}/${totB} (${pct}%)`;
+    if (Number.isFinite(data.eta_s) && data.eta_s > 0) {
+      blkEta.textContent = data.eta_s >= 90 ? `~${(data.eta_s / 60).toFixed(1)}m left` : `~${Math.round(data.eta_s)}s left`;
+    } else if (blk >= totB) {
+      blkEta.textContent = "decoding step…";
+    } else {
+      blkEta.textContent = `${Number(data.elapsed_s || 0).toFixed(0)}s`;
+    }
+  };
+
+  node._craftyStepProgressEnd = () => { blkWrap.style.display = "none"; };
+
   node._craftyLivePreviewUpdate = (data) => {
+    if (Number(data.step) >= Number(data.total)) {
+      blkFill.style.width = "100%";
+      blkEta.textContent = "pass done";
+    }
     const passTag = data.pass_label ? `${data.pass_label} · ` : "";
     const stepStr = `${passTag}Step ${data.step}/${data.total}`;
     const secStr = Number.isFinite(data.step_ms) ? `${(data.step_ms / 1000).toFixed(1)}s` : "";
@@ -3349,7 +3521,7 @@ function attachLivePreviewUI(node) {
       if (!data.audio_spec) {
         specImg.style.display = "none";
         specLbl.style.display = "inline";
-        specLbl.textContent = data.audio ? "Audio Spectrogram — decoding..." : "Audio Spectrogram — connect Audio VAE";
+        specLbl.textContent = data.audio ? "Audio Spectrogram: decoding..." : "Audio Spectrogram: connect Audio VAE";
       }
     }
     lastPassKey = pk;
@@ -3365,6 +3537,7 @@ function attachLivePreviewUI(node) {
     if (data.image && data.mime) {
       const nextUrl = b64ToBlobUrl(data.image, data.mime);
       const oldUrl = lastBlobUrl;
+      const player = stage.querySelector("video");
       lastBlobUrl = nextUrl;
       stage.innerHTML = "";
       if (String(data.mime).startsWith("video/")) {
@@ -3373,7 +3546,8 @@ function attachLivePreviewUI(node) {
         vid.src = nextUrl;
         vid.autoplay = true;
         vid.loop = true;
-        vid.muted = true;
+        vid.muted = player ? player.muted : true;  // sound that you switched on stays on with the next step
+        if (player) vid.volume = player.volume;
         vid.controls = true;
         vid.playsInline = true;
         stage.appendChild(vid);
@@ -3388,23 +3562,16 @@ function attachLivePreviewUI(node) {
     }
   };
 
-  const domWidget = node.addDOMWidget("crafty_live_preview_ui", "div", root, {
-    serialize: false,
-    hideOnZoom: false,
-    getMinHeight: () => 220,
-  });
-  installExactDomComputeSize(node, 300, 220, 2);
-
+  node._craftyRender = renderPrevCfg;
   node._craftySyncLivePreviewUI = () => {
     hidePrevWidgets();
     renderPrevCfg();
+    fit(true);
   };
 
   renderPrevCfg();
   drawNoiseGraph();
-  if (!node.size || node.size[0] < 380 || node.size[1] < 380) {
-    node.setSize([420, 480]);
-  }
+  const fit = addPanel(node, "crafty_live_preview_ui", root, { width: 420, minWidth: 300, height: 480 });
 }
 
 // ---------------------------------------------------------------------------
@@ -3416,7 +3583,7 @@ function attachTextEncoderUI(node) {
   node._craftyTEAttached = true;
 
   const TE_WIDGETS = [
-    "clip_name", "clip_type", "enable_platos_key", "platos_key_file", "enable_vision_key", "key_strength", "device",
+    "clip_name", "clip_type", "enable_platos_key", "platos_key_file", "enable_vision_key", "key_strength", "device", "reference_size",
   ];
   const getW = (n) => (node.widgets || []).find((x) => x.name === n);
   const getV = (n, fb) => { const w = getW(n); return w && w.value !== undefined && w.value !== null ? w.value : fb; };
@@ -3438,7 +3605,8 @@ function attachTextEncoderUI(node) {
 
   const root = document.createElement("div");
   root.className = "crafty-eng-root";
-  root.addEventListener("keydown", (e) => e.stopPropagation());
+  keepKeys(root);
+  root.addEventListener("change", () => renderTE());
   root.addEventListener("wheel", (e) => e.stopPropagation(), { passive: true });
 
   function mkF(lbl, el, tip) {
@@ -3471,13 +3639,16 @@ function attachTextEncoderUI(node) {
   typeSel.className = "crafty-dir-select";
   const devSel = document.createElement("select");
   devSel.className = "crafty-dir-select";
+  const refSel = document.createElement("select");
+  refSel.className = "crafty-dir-select";
 
   const row1 = mkF("Text Encoder", encSel, "Text encoder from ComfyUI/models/text_encoders/ (Qwen3.5-9B Heretic + Plato's Key ON, or stock Qwen3-VL-32B + Plato's Key OFF).");
   const row2 = document.createElement("div");
-  row2.className = "crafty-eng-grid2";
+  row2.className = "crafty-eng-grid3";
   row2.append(
     mkF("CLIP Type", typeSel, "Target architecture CLIP type (keep 'minimax' for MiniMax H3)."),
-    mkF("Device", devSel, "Keep 'default' with --enable-dynamic-vram.")
+    mkF("Device", devSel, "Keep 'default' with --enable-dynamic-vram."),
+    mkF("Reference Size", refSel, "How large this encoder sees your references. H3 itself always gets them at full size.\nauto = pictures as large as H3 reads them, which faces need. Clips at 512 px with Plato's Key, and at full size with the 32B.\nSmaller saves tokens in every step: a picture at 1376 x 768 costs 1,032, and 144 at 512 px.")
   );
 
   const pkBar = document.createElement("div");
@@ -3524,6 +3695,7 @@ function attachTextEncoderUI(node) {
     fillSel(encSel, getOpts("clip_name", [enc]), enc);
     fillSel(typeSel, getOpts("clip_type", ["minimax"]), getV("clip_type", "minimax"));
     fillSel(devSel, getOpts("device", ["default", "cpu"]), getV("device", "default"));
+    fillSel(refSel, getOpts("reference_size", ["auto"]), getV("reference_size", "auto"));
     const pkOn = Boolean(getV("enable_platos_key", true));
     const visOn = Boolean(getV("enable_vision_key", true));
     const is32b = enc.toLowerCase().includes("32b") || (enc.toLowerCase().includes("qwen3vl") && !enc.toLowerCase().includes("9b"));
@@ -3542,30 +3714,20 @@ function attachTextEncoderUI(node) {
   encSel.onchange = () => { setV("clip_name", encSel.value); renderTE(); };
   typeSel.onchange = () => setV("clip_type", typeSel.value);
   devSel.onchange = () => setV("device", devSel.value);
+  refSel.onchange = () => setV("reference_size", refSel.value);
   pkPill.onclick = (e) => { e.stopPropagation(); setV("enable_platos_key", !Boolean(getV("enable_platos_key", true))); renderTE(); };
   visPill.onclick = (e) => { e.stopPropagation(); setV("enable_vision_key", !Boolean(getV("enable_vision_key", true))); renderTE(); };
-  strInp.onchange = () => setV("key_strength", Math.max(0, Math.min(2, Number(strInp.value) || 1.0)));
+  strInp.onchange = () => setV("key_strength", Math.max(0, Math.min(2, typed(strInp, 1.0))));
   pkSel.onchange = () => setV("platos_key_file", pkSel.value);
 
-  function calcTEHeight() {
-    const m = measureVisibleChildrenHeight(root, 5, 14);
-    return m > 140 ? m + 6 : 226;
-  }
-  const domWidget = node.addDOMWidget("crafty_te_ui", "div", root, {
-    serialize: false,
-    hideOnZoom: false,
-    getMinHeight: () => 90,
-  });
-  installExactDomComputeSize(node, 320, 90, 2);
-  const resizeTE = bindAutoFitResize(node, root, 415, calcTEHeight, 2, 4, 12);
-
+  node._craftyRender = renderTE;
   node._craftySyncTEUI = () => {
     hideTEWidgets();
     renderTE();
-    resizeTE();
+    fit(true);
   };
   renderTE();
-  resizeTE();
+  const fit = addPanel(node, "crafty_te_ui", root, { width: 415, minWidth: 320 });
 }
 
 // ---------------------------------------------------------------------------
@@ -3582,13 +3744,15 @@ function attachSeedControlUI(node) {
       if (w && (w.name === "seed" || w.name === "mode" || w.name === "control_after_generate")) {
         hideLoraUnderlyingWidget(w);
       }
+      // ComfyUI's own switch would change the seed after every run, also while this panel says Fixed.
+      if (w && w.name === "control_after_generate") w.value = "fixed";
     }
   }
   hideSeedWidgets();
 
   const root = document.createElement("div");
   root.className = "crafty-eng-root";
-  root.addEventListener("keydown", (e) => e.stopPropagation());
+  keepKeys(root);
 
   const row = document.createElement("div");
   row.style.cssText = "display:flex; align-items:center; gap:6px;";
@@ -3597,22 +3761,22 @@ function attachSeedControlUI(node) {
   seedInp.type = "number";
   seedInp.className = "crafty-dir-input";
   seedInp.style.cssText = "flex:1; min-width:0; font-family:ui-monospace,Consolas,monospace; color:#38bdf8; font-weight:700;";
-  seedInp.title = "Base noise seed (used verbatim when Seed Mode = Fixed).";
+  seedInp.title = "The noise seed. Type one to keep it. With Random, this is the one of the last run.";
 
   const rollBtn = document.createElement("button");
   rollBtn.type = "button";
   rollBtn.className = "crafty-sr-btn";
   rollBtn.textContent = "🎲";
-  rollBtn.title = "Roll a new random seed immediately";
+  rollBtn.title = "Roll a new seed now, and keep it";
 
   const seg = document.createElement("div");
   seg.className = "crafty-seg";
   const btnFix = document.createElement("button");
   btnFix.type = "button"; btnFix.textContent = "Fixed";
-  btnFix.title = "Lock this exact seed so you can A/B prompt, LoRA, or shift tweaks.";
+  btnFix.title = "Keep this exact seed, to repeat a take or to A/B prompt, LoRA, or shift tweaks.";
   const btnRnd = document.createElement("button");
   btnRnd.type = "button"; btnRnd.textContent = "Random";
-  btnRnd.title = "Generate a fresh random seed on every Queue.";
+  btnRnd.title = "A fresh seed for every run. The box shows it, so Fixed repeats that run.";
   seg.append(btnFix, btnRnd);
 
   row.append(seedInp, rollBtn, seg);
@@ -3639,39 +3803,76 @@ function attachSeedControlUI(node) {
     if (node.graph) node.graph.setDirtyCanvas(true, true);
   }
 
-  seedInp.onchange = () => setSeed(Math.max(0, Math.floor(Number(seedInp.value) || 0)));
-  rollBtn.onclick = (e) => { e.stopPropagation(); setSeed(Math.floor(Math.random() * 900719925474000)); };
+  const roll = () => Math.floor(Math.random() * 900719925474000);
+  // A seed that you choose is the one the next run gets
+  const keepSeed = (val) => { setSeed(val); setMode("fixed"); };
+  seedInp.onchange = () => {
+    if (seedInp.value.trim()) keepSeed(Math.max(0, Math.floor(Number(seedInp.value) || 0)));
+    else renderSeed();
+  };
+  rollBtn.onclick = (e) => { e.stopPropagation(); keepSeed(roll()); };
   btnFix.onclick = (e) => { e.stopPropagation(); setMode("fixed"); };
   btnRnd.onclick = (e) => { e.stopPropagation(); setMode("randomize"); };
-
-  function calcSeedHeight() {
-    const m = measureVisibleChildrenHeight(root, 4, 14);
-    return m > 26 ? m + 6 : 48;
-  }
-  const domWidget = node.addDOMWidget("crafty_seed_ui", "div", root, {
-    serialize: false,
-    hideOnZoom: false,
-    getMinHeight: () => 38,
-  });
-  installExactDomComputeSize(node, 300, 38, 1);
-  const resizeSeed = bindAutoFitResize(node, root, 415, calcSeedHeight, 1, 4, 12);
 
   node._craftySyncSeedUI = () => {
     hideSeedWidgets();
     renderSeed();
-    resizeSeed();
+    fit(true);
   };
+  node._craftySeedUsed = (seed) => {
+    if (getW("mode")?.value !== "fixed" && document.activeElement !== seedInp) setSeed(seed);
+  };
+  // Random rolls here, right before ComfyUI builds the prompt. So the box, the prompt in the history and the workflow
+  // saved with a run hold the seed that was used. Python still rolls for prompts that do not come from this page.
+  const seedW = getW("seed"), modeW = getW("mode");
+  let rolled = false;
+  if (seedW && modeW) {
+    seedW.beforeQueued = () => {
+      const active = !node.mode && !(node.inputs || []).some((i) => i.link != null);
+      rolled = active && modeW.value !== "fixed";
+      if (rolled) setSeed(roll());
+    };
+    modeW.serializeValue = () => {
+      const sent = rolled ? "fixed" : modeW.value;
+      rolled = false;  // an export of the workflow later on is not a run
+      return sent;
+    };
+  }
   renderSeed();
-  resizeSeed();
+  const fit = addPanel(node, "crafty_seed_ui", root, { width: 415, minWidth: 300 });
 }
 
 // ---------------------------------------------------------------------------
 // House Style Panel #4: CraftyVideoCombine (Compact Settings + Inline Player)
 // ---------------------------------------------------------------------------
+/** The film of the last run, also when that ended in another workflow tab or while the page was closed. Nobody tells the
+    node then, and it went on showing the film before that one. ComfyUI's list of jobs knows the newest. */
+async function showNewestFilm(node) {
+  await null;  // the node gets its place in the workflow first
+  const shown = node.properties?._craftyLastVideo;
+  if (!node._craftySent && !shown) return;
+  try {
+    const query = new URLSearchParams({ workflow_id: node.graph.rootGraph.id, status: "completed", limit: 1 });
+    const { jobs } = await (await api.fetchApi(`/jobs?${query}`)).json();
+    const job = await (await api.fetchApi(`/jobs/${jobs[0].id}`)).text();
+    // A file that was copied by hand has the same id, but a run of the other one did not start from the film shown here
+    if (!node._craftySent && !job.includes(JSON.stringify(shown.filename))) return;
+    const mine = Object.entries(JSON.parse(job).outputs).find(([id]) => id.split(":").pop() === String(node.id));
+    const film = mine?.[1].gifs?.[0];
+    if (film && (film.filename !== shown?.filename || film.subfolder !== shown?.subfolder)) node._craftySetVideoPreview(film);
+  } catch {}  // an older ComfyUI has no such list
+}
+
+// %date:yyyy-MM-dd% becomes the date, as in ComfyUI's own save nodes. Older versions have it in the same place.
+function fillInDates(w) {
+  if (w) w.serializeValue = () => window.comfyAPI?.utils?.applyTextReplacements?.(app, String(w.value)) ?? w.value;
+}
+
 function attachVideoCombineHouseUI(node) {
   ensureStyles();
   if (node._craftyVideoPreviewAttached) return;
   node._craftyVideoPreviewAttached = true;
+  whenRunEnds(node, () => showNewestFilm(node));
 
   const SAVE_WIDGETS = [
     "frame_rate", "codec", "quality", "filename_prefix",
@@ -3697,7 +3898,8 @@ function attachVideoCombineHouseUI(node) {
 
   const root = document.createElement("div");
   root.className = "crafty-save-root";
-  root.addEventListener("keydown", (e) => e.stopPropagation());
+  keepKeys(root);
+  root.addEventListener("change", () => renderSaveUI());
   root.addEventListener("wheel", (e) => e.stopPropagation(), { passive: true });
 
   function mkF(lbl, el, tip) {
@@ -3722,13 +3924,16 @@ function attachVideoCombineHouseUI(node) {
   const row1 = document.createElement("div");
   row1.style.cssText = "display:grid; grid-template-columns: 1fr 64px; gap:5px;";
   row1.append(
-    mkF("Video Codec", codecSel, "AV1 (10-bit NVENC) = best on RTX 40/50 (~25% smaller & cleaner darks). H.265 = universal playback."),
+    mkF("Video Codec", codecSel, "AV1 (10-bit NVENC) needs an RTX 40 or 50 and plays in Chrome, Edge and Firefox. H.265 plays on phones and TVs and opens in more editors."),
     mkF("QP", qpInp, "Quality (lower = sharper): 10 = archival master, 16–20 = compact web, 0 = lossless.")
   );
 
   const prefixInp = document.createElement("input");
   prefixInp.type = "text"; prefixInp.className = "crafty-dir-input";
-  const row2 = mkF("Output Prefix (ComfyUI/output/)", prefixInp, "Subfolder + filename prefix inside ComfyUI/output/ (subfolders auto-create).");
+  const row2 = mkF("Output Prefix (ComfyUI/output/)", prefixInp, "Subfolder + filename prefix inside ComfyUI/output/ (subfolders auto-create). %date:yyyy-MM-dd% becomes the date.");
+  const prefixW = getW("filename_prefix");
+  fillInDates(prefixW);
+  if (prefixW) prefixW.beforeQueued = () => { node._craftySent = true; };  // see showNewestFilm
 
   const pillRow = document.createElement("div");
   pillRow.className = "crafty-scale-bar";
@@ -3760,7 +3965,7 @@ function attachVideoCombineHouseUI(node) {
   const trimInp = document.createElement("input");
   trimInp.type = "number"; trimInp.className = "crafty-dir-input"; trimInp.min = "0"; trimInp.max = "1000"; trimInp.step = "1";
   extraRow.append(
-    mkF("FPS (linked from Director)", fpsInp, "Output FPS — automatically driven by Showrunner Director when linked."),
+    mkF("FPS (linked from Director)", fpsInp, "Output FPS. Showrunner Director sets it when linked."),
     mkF("Trim Leading Frames", trimInp, "Manual leading trim (keep 0 for automatic Continuity overlap trimming).")
   );
 
@@ -3815,21 +4020,14 @@ function attachVideoCombineHouseUI(node) {
   }
 
   codecSel.onchange = () => setV("codec", codecSel.value);
-  qpInp.onchange = () => setV("quality", Math.max(0, Math.min(40, Math.round(Number(qpInp.value) || 10))));
+  qpInp.onchange = () => setV("quality", Math.max(0, Math.min(40, Math.round(typed(qpInp, 10)))));
   prefixInp.onchange = () => setV("filename_prefix", prefixInp.value.trim() || "Crafty/Showrunner/video");
   firstPill.onclick = (e) => { e.stopPropagation(); setV("save_first_frame", !Boolean(getV("save_first_frame", true))); renderSaveUI(); };
   lastPill.onclick = (e) => { e.stopPropagation(); setV("save_last_frame", !Boolean(getV("save_last_frame", true))); renderSaveUI(); };
   unloadPill.onclick = (e) => { e.stopPropagation(); setV("unload_after_save", !Boolean(getV("unload_after_save", false))); renderSaveUI(); };
-  advBtn.onclick = (e) => { e.stopPropagation(); advOpen = !advOpen; renderSaveUI(); };
-  fpsInp.onchange = () => setV("frame_rate", Math.max(1, Math.min(240, Number(fpsInp.value) || 24.0)));
+  advBtn.onclick = (e) => { e.stopPropagation(); advOpen = !advOpen; renderSaveUI(); fit(); };
+  fpsInp.onchange = () => setV("frame_rate", Math.max(1, Math.min(240, typed(fpsInp, 24.0))));
   trimInp.onchange = () => setV("trim_leading_frames", Math.max(0, Math.min(1000, Math.round(Number(trimInp.value) || 0))));
-
-  const domWidget = node.addDOMWidget("crafty_save_ui", "div", root, {
-    serialize: false,
-    hideOnZoom: false,
-    getMinHeight: () => 180,
-  });
-  installExactDomComputeSize(node, 300, 180, 4);
 
   node._craftySetVideoPreview = (info) => {
     if (!info || !info.filename) return;
@@ -3845,6 +4043,9 @@ function attachVideoCombineHouseUI(node) {
     } else {
       const vid = document.createElement("video");
       vid.src = url; vid.controls = true; vid.autoplay = true; vid.loop = true; vid.muted = true; vid.playsInline = true;
+      vid.onerror = () => {
+        if (vid.parentNode) stage.innerHTML = `<div class="crafty-prev-placeholder">This browser cannot play the film, or the file was moved.<br><span style="font-size:10px;color:#475569;">With "⬇ Save" you get it for your own player. H.264 plays in every browser.</span></div>`;
+      };
       stage.appendChild(vid);
       vid.play().catch(() => {});
     }
@@ -3855,6 +4056,7 @@ function attachVideoCombineHouseUI(node) {
     dlLink.href = url;
     dlLink.download = info.filename;
     bar.style.display = "flex";
+    fit();
     node.properties = node.properties || {};
     node.properties._craftyLastVideo = {
       filename: info.filename, subfolder: info.subfolder || "", type: info.type || "output", format: info.format || "video/mp4",
@@ -3864,9 +4066,11 @@ function attachVideoCombineHouseUI(node) {
   node._craftySyncSaveUI = () => {
     hideSaveWidgets();
     renderSaveUI();
+    fit(true);
   };
 
   renderSaveUI();
+  const fit = addPanel(node, "crafty_save_ui", root, { width: 415, minWidth: 300, height: 560 });
 }
 
 // ---------------------------------------------------------------------------
@@ -3897,7 +4101,7 @@ function attachMediaLoaderUI(node) {
 
   const root = document.createElement("div");
   root.className = "crafty-eng-root";
-  root.addEventListener("keydown", (e) => e.stopPropagation());
+  keepKeys(root);
   root.addEventListener("wheel", (e) => e.stopPropagation(), { passive: true });
 
   function mkF(lbl, el, tip) {
@@ -3991,7 +4195,7 @@ function attachMediaLoaderUI(node) {
   trimGrid.append(
     mkF("Start (s)", startInp, "Start offset in seconds (0 = beginning)."),
     mkF("Length (s)", durInp, "Duration to load in seconds (0 = Full Clip; set 2.0 to test settings fast!)."),
-    mkF("FPS (0=Auto)", fpsInp, "0 = keep exact native source FPS.")
+    mkF("FPS (0=Auto)", fpsInp, "0 = keep the frame rate of the file. Set 24 for a clip that becomes a reference for H3: it keeps its speed, because only the frames that are due are used.")
   );
   trimSec.append(trimHdr, trimGrid);
 
@@ -4021,10 +4225,10 @@ function attachMediaLoaderUI(node) {
       const clips = Array.isArray(data.clips) ? data.clips : [];
       const cur = String(getV("continuity_clip", ""));
       clipSel.innerHTML = `<option value="">(latest clip in "${sid}" · ${clips.length} saved)</option>`;
-      for (const c of clips) {
+      for (const c of clips.toReversed()) {
         const opt = document.createElement("option");
         opt.value = c.clip_id;
-        opt.textContent = `${c.clip_id}${c.width ? ` · ${c.width}x${c.height}` : ""}`;
+        opt.textContent = clipInWords(c);
         clipSel.appendChild(opt);
       }
       if (cur) clipSel.value = cur;
@@ -4049,8 +4253,8 @@ function attachMediaLoaderUI(node) {
     btn4s.classList.toggle("active", Math.abs(du - 4.0) < 0.05);
   }
 
-  btnFile.onclick = (e) => { e.stopPropagation(); setV("source_mode", "Video File (.mp4 / .mkv)"); renderML(); resizeML(); };
-  btnVault.onclick = (e) => { e.stopPropagation(); setV("source_mode", "Continuity Vault Clip (Lossless AV)"); renderML(); refreshClips(); resizeML(); };
+  btnFile.onclick = (e) => { e.stopPropagation(); setV("source_mode", "Video File (.mp4 / .mkv)"); renderML(); fit(); };
+  btnVault.onclick = (e) => { e.stopPropagation(); setV("source_mode", "Continuity Vault Clip (Lossless AV)"); renderML(); refreshClips(); fit(); };
   vidSel.onchange = () => { if (vidSel.value) { setV("video_path", vidSel.value); renderML(); } };
   vidRefreshBtn.onclick = (e) => { e.stopPropagation(); refreshVideos(); };
   pathInp.onchange = () => setV("video_path", pathInp.value.trim());
@@ -4064,26 +4268,14 @@ function attachMediaLoaderUI(node) {
   btn2s.onclick = (e) => { e.stopPropagation(); setV("duration_seconds", 2.0); renderML(); };
   btn4s.onclick = (e) => { e.stopPropagation(); setV("duration_seconds", 4.0); renderML(); };
 
-  function calcMLHeight() {
-    const m = measureVisibleChildrenHeight(root, 5, 14);
-    return m > 160 ? m + 6 : 244;
-  }
-  node.addDOMWidget("crafty_media_loader_ui", "div", root, {
-    serialize: false,
-    hideOnZoom: false,
-    getMinHeight: () => 120,
-  });
-  installExactDomComputeSize(node, 320, 120, 5);
-  const resizeML = bindAutoFitResize(node, root, 415, calcMLHeight, 5, 4, 12);
-
   node._craftySyncMediaLoaderUI = () => {
     hideMLWidgets();
     renderML();
-    resizeML();
+    fit(true);
   };
   renderML();
   refreshVideos();
-  resizeML();
+  const fit = addPanel(node, "crafty_media_loader_ui", root, { width: 415, minWidth: 320 });
 }
 
 // ---------------------------------------------------------------------------
@@ -4120,6 +4312,9 @@ function attachRefineDeskUI(node) {
   };
   function hideRefineWidgets() {
     for (const wn of REFINE_WIDGETS) hideLoraUnderlyingWidget(getW(wn));
+    // ComfyUI's own switch would change the seed after every run, and then the whole finish runs again.
+    const after = getW("control_after_generate");
+    if (after) { hideLoraUnderlyingWidget(after); after.value = "fixed"; }
   }
   hideRefineWidgets();
 
@@ -4130,7 +4325,7 @@ function attachRefineDeskUI(node) {
 
   const root = document.createElement("div");
   root.className = "crafty-eng-root";
-  root.addEventListener("keydown", (e) => e.stopPropagation());
+  keepKeys(root);
   root.addEventListener("wheel", (e) => e.stopPropagation(), { passive: true });
 
   function mkF(lbl, el, tip) {
@@ -4305,6 +4500,7 @@ function attachRefineDeskUI(node) {
   const stQpInp = mkNum(0, 35, 1, "Streamed master ConstQP (10 = archival).");
   const stPrefInp = document.createElement("input");
   stPrefInp.type = "text"; stPrefInp.className = "crafty-dir-input";
+  fillInDates(getW("stream_prefix"));
   enhStreamBox.append(mkF("QP", stQpInp), mkF("Stream Prefix", stPrefInp));
 
   enh.body.append(cleanup, enhRow1, enhRow2, enhRow3, enhStreamBox);
@@ -4346,7 +4542,7 @@ function attachRefineDeskUI(node) {
     tune.className = "crafty-lora-pill " + (preview ? "on" : "off");
     tune.setAttribute("aria-pressed", String(preview));
     ffModeWrap.style.display = ffOn ? "flex" : "none";
-    weaveRow.style.display = ffOn && !ffModeSel.value.startsWith("Guided") ? "flex" : "none";
+    weaveRow.style.display = ffOn && !ffModeSel.value.startsWith("Guided") ? "grid" : "none";
     ffWidth.value = String(getV("flat_field_notch_width", 1.5));
     ffDepth.value = String(getV("flat_field_notch_depth", 0.85));
     fillSel(ffBand, ["4–48 px", "3–24 px"], getV("flat_field_fine_mesh", false) ? "3–24 px" : "4–48 px");
@@ -4444,72 +4640,54 @@ function attachRefineDeskUI(node) {
     fin.body.classList.toggle("crafty-eng-dimmed", !finOn);
   }
 
-  rep.hdr.onclick = (e) => { e.stopPropagation(); openState.rep = !openState.rep; renderRefine(); resizeRefine(); };
-  stab.hdr.onclick = (e) => { if (e.target === defPill) return; e.stopPropagation(); openState.stab = !openState.stab; renderRefine(); resizeRefine(); };
-  enh.hdr.onclick = (e) => { e.stopPropagation(); openState.enh = !openState.enh; renderRefine(); resizeRefine(); };
-  fin.hdr.onclick = (e) => { if (e.target === finPill) return; e.stopPropagation(); openState.fin = !openState.fin; renderRefine(); resizeRefine(); };
+  rep.hdr.onclick = (e) => { e.stopPropagation(); openState.rep = !openState.rep; renderRefine(); fit(); };
+  stab.hdr.onclick = (e) => { if (e.target === defPill) return; e.stopPropagation(); openState.stab = !openState.stab; renderRefine(); fit(); };
+  enh.hdr.onclick = (e) => { e.stopPropagation(); openState.enh = !openState.enh; renderRefine(); fit(); };
+  fin.hdr.onclick = (e) => { if (e.target === finPill) return; e.stopPropagation(); openState.fin = !openState.fin; renderRefine(); fit(); };
 
-  ffPill.onclick = (e) => { e.stopPropagation(); setV("enable_flat_field", !Boolean(getV("enable_flat_field", false))); renderRefine(); resizeRefine(); };
-  ffStr.onchange = () => setV("flat_field_strength", Math.max(0, Math.min(2, Number(ffStr.value) || 0)));
-  ffRad.onchange = () => setV("flat_field_radius", Math.max(16, Math.min(160, Math.round(Number(ffRad.value) || 48))));
-  ffDp.onchange = () => setV("flat_field_detail_preserve", Math.max(0, Math.min(1, Number(ffDp.value || 0.35))));
-  ffModeSel.onchange = () => { setV("flat_field_mode", ffModeSel.value); renderRefine(); resizeRefine(); };
-  ffWidth.onchange = () => { setV("flat_field_notch_width", Math.max(0.5, Math.min(4, Number(ffWidth.value)))); renderRefine(); };
-  ffDepth.onchange = () => { setV("flat_field_notch_depth", Math.max(0, Math.min(1, Number(ffDepth.value)))); renderRefine(); };
+  // Every number box: kept within its own limits, and showing what the node really got. 0 is a number, an empty box is not
+  for (const [input, name, normal, snap = (n) => n] of [
+    [ffStr, "flat_field_strength", 0.35], [ffRad, "flat_field_radius", 48, Math.round],
+    [ffDp, "flat_field_detail_preserve", 0.35], [ffWidth, "flat_field_notch_width", 1.5],
+    [ffDepth, "flat_field_notch_depth", 0.85], [drStart, "derope_start_s", 0], [drEnd, "derope_end_s", 0],
+    [drStr, "derope_strength", 0.5], [frDen, "face_denoise", 0.38], [frCrop, "face_crop_size", 768, Math.round],
+    [defStr, "deflicker_strength", 0.35], [defWin, "deflicker_window", 5, (n) => Math.round(n) | 1],
+    [defCut, "cut_threshold", 0.22], [upScale, "upscale_factor", 1.5], [rtxStr, "rtx_strength", 0.85],
+    [stQpInp, "stream_quality", 10, Math.round], [denoise, "rtx_denoise", 0], [deblur, "rtx_deblur", 0],
+    [finSh, "sharpen", 0], [finEv, "exposure_ev", 0], [finCt, "contrast", 1], [finSat, "saturation", 1],
+    [finGr, "film_grain", 0], [finSeed, "seed", 42, Math.floor],
+  ]) {
+    input.onchange = () => {
+      const n = input.value === "" || !Number.isFinite(Number(input.value)) ? normal : snap(Number(input.value));
+      setV(name, Math.max(Number(input.min), Math.min(Number(input.max), n)));
+      renderRefine();
+    };
+  }
+
+  ffPill.onclick = (e) => { e.stopPropagation(); setV("enable_flat_field", !Boolean(getV("enable_flat_field", false))); renderRefine(); fit(); };
+  ffModeSel.onchange = () => { setV("flat_field_mode", ffModeSel.value); renderRefine(); fit(); };
   ffBand.onchange = () => setV("flat_field_fine_mesh", ffBand.value === "3–24 px");
-  drPill.onclick = (e) => { e.stopPropagation(); setV("enable_derope", !Boolean(getV("enable_derope", false))); renderRefine(); resizeRefine(); };
-  drStart.onchange = () => setV("derope_start_s", Math.max(0, Number(drStart.value) || 0));
-  drEnd.onchange = () => setV("derope_end_s", Math.max(0, Number(drEnd.value) || 0));
-  drStr.onchange = () => setV("derope_strength", Math.max(0.15, Math.min(0.85, Number(drStr.value) || 0.5)));
+  drPill.onclick = (e) => { e.stopPropagation(); setV("enable_derope", !Boolean(getV("enable_derope", false))); renderRefine(); fit(); };
   drPrompt.onchange = () => setV("derope_prompt", drPrompt.value);
-  frPill.onclick = (e) => { e.stopPropagation(); setV("enable_face_refine", !Boolean(getV("enable_face_refine", false))); renderRefine(); resizeRefine(); };
-  frDen.onchange = () => setV("face_denoise", Math.max(0.15, Math.min(0.75, Number(frDen.value) || 0.38)));
-  frCrop.onchange = () => setV("face_crop_size", Math.max(384, Math.min(1024, Math.round(Number(frCrop.value) || 768))));
+  frPill.onclick = (e) => { e.stopPropagation(); setV("enable_face_refine", !Boolean(getV("enable_face_refine", false))); renderRefine(); fit(); };
   frPrompt.onchange = () => setV("face_prompt", frPrompt.value);
 
-  defPill.onclick = (e) => { e.stopPropagation(); const n = !Boolean(getV("enable_deflicker", false)); setV("enable_deflicker", n); openState.stab = n; renderRefine(); resizeRefine(); };
-  defStr.onchange = () => setV("deflicker_strength", Math.max(0, Math.min(1, Number(defStr.value) || 0.35)));
-  defWin.onchange = () => setV("deflicker_window", Math.max(3, Math.min(15, Math.round(Number(defWin.value) || 5) | 1)));
-  defCut.onchange = () => setV("cut_threshold", Math.max(0.08, Math.min(0.6, Number(defCut.value) || 0.22)));
+  defPill.onclick = (e) => { e.stopPropagation(); const n = !Boolean(getV("enable_deflicker", false)); setV("enable_deflicker", n); openState.stab = n; renderRefine(); fit(); };
 
-  for (const [input, key] of [[denoise, "rtx_denoise"], [deblur, "rtx_deblur"]]) {
-    input.onchange = () => { setV(key, Math.max(0, Math.min(1, Number(input.value)))); renderRefine(); };
-  }
   upSel.onchange = () => {
     const next = upSel.value;
     if (adjustable(getV("upscaler", ""))) variableScale = Number(getV("upscale_factor", 1.5));
     setV("upscaler", next);
     if (adjustable(next) && variableScale != null) setV("upscale_factor", variableScale);
     if (next.startsWith("RTX")) setV("rtx_quality", qualities(next).value);
-    renderRefine(); resizeRefine();
+    renderRefine(); fit();
   };
-  upScale.onchange = () => setV("upscale_factor", Math.max(1, Math.min(4, Number(upScale.value) || 1.5)));
   rtxQSel.onchange = () => setV("rtx_quality", rtxQSel.value);
-  rtxStr.onchange = () => { setV("rtx_strength", Math.max(0, Math.min(1, Number(rtxStr.value)))); renderRefine(); };
-  interpSel.onchange = () => { setV("interp_mode", interpSel.value); renderRefine(); resizeRefine(); };
+  interpSel.onchange = () => { setV("interp_mode", interpSel.value); renderRefine(); fit(); };
   stCodecSel.onchange = () => setV("stream_codec", stCodecSel.value);
-  stQpInp.onchange = () => setV("stream_quality", Math.max(0, Math.min(35, Math.round(Number(stQpInp.value) || 10))));
   stPrefInp.onchange = () => setV("stream_prefix", stPrefInp.value.trim() || "Crafty/Refine/master");
 
-  finPill.onclick = (e) => { e.stopPropagation(); const n = !Boolean(getV("enable_finish", false)); setV("enable_finish", n); openState.fin = n; renderRefine(); resizeRefine(); };
-  finSh.onchange = () => setV("sharpen", Math.max(0, Math.min(1.5, Number(finSh.value) || 0)));
-  finEv.onchange = () => setV("exposure_ev", Math.max(-1.5, Math.min(1.5, Number(finEv.value) || 0)));
-  finCt.onchange = () => setV("contrast", Math.max(0.5, Math.min(1.5, Number(finCt.value) || 1.0)));
-  finSat.onchange = () => setV("saturation", Math.max(0, Math.min(2.0, Number(finSat.value) || 1.0)));
-  finGr.onchange = () => setV("film_grain", Math.max(0, Math.min(0.15, Number(finGr.value) || 0)));
-  finSeed.onchange = () => setV("seed", Math.max(0, Math.floor(Number(finSeed.value) || 42)));
-
-  function calcRefineHeight() {
-    const m = measureVisibleChildrenHeight(root, 5, 14);
-    return m > 160 ? m + 6 : 310;
-  }
-  node.addDOMWidget("crafty_refine_desk_ui", "div", root, {
-    serialize: false,
-    hideOnZoom: false,
-    getMinHeight: () => 140,
-  });
-  installExactDomComputeSize(node, 340, 140, 11);
-  const resizeRefine = bindAutoFitResize(node, root, 445, calcRefineHeight, 11, 4, 12);
+  finPill.onclick = (e) => { e.stopPropagation(); const n = !Boolean(getV("enable_finish", false)); setV("enable_finish", n); openState.fin = n; renderRefine(); fit(); };
 
   fetchJson("/refine/capabilities").then((d) => {
     if (d && d.capabilities) { caps = d.capabilities; renderRefine(); }
@@ -4518,10 +4696,10 @@ function attachRefineDeskUI(node) {
   node._craftySyncRefineDeskUI = () => {
     hideRefineWidgets();
     renderRefine();
-    resizeRefine();
+    fit(true);
   };
   renderRefine();
-  resizeRefine();
+  const fit = addPanel(node, "crafty_refine_desk_ui", root, { width: 445, minWidth: 340 });
 }
 
 // ---------------------------------------------------------------------------
@@ -4555,7 +4733,7 @@ function attachRefNormalizerUI(node) {
 
   const root = document.createElement("div");
   root.className = "crafty-eng-root";
-  root.addEventListener("keydown", (e) => e.stopPropagation());
+  keepKeys(root);
 
   function mkF(lbl, el, tip) {
     const d = document.createElement("div");
@@ -4618,31 +4796,19 @@ function attachRefNormalizerUI(node) {
     dsPill.textContent = ds ? "ON" : "OFF";
   }
 
-  presetSel.onchange = () => { setV("preset", presetSel.value); renderRN(); resizeRN(); };
+  presetSel.onchange = () => { setV("preset", presetSel.value); renderRN(); fit(); };
   mpInp.onchange = () => setV("custom_megapixels", Math.max(0.05, Math.min(4.0, Number(mpInp.value) || 0.25)));
   gridSel.onchange = () => setV("h3_frame_grid", gridSel.value);
   snapSel.onchange = () => setV("snap_multiple", snapSel.value);
   dsPill.onclick = (e) => { e.stopPropagation(); setV("downscale_only", !Boolean(getV("downscale_only", true))); renderRN(); };
 
-  function calcRNHeight() {
-    const m = measureVisibleChildrenHeight(root, 5, 14);
-    return m > 100 ? m + 6 : 145;
-  }
-  node.addDOMWidget("crafty_ref_norm_ui", "div", root, {
-    serialize: false,
-    hideOnZoom: false,
-    getMinHeight: () => 85,
-  });
-  installExactDomComputeSize(node, 310, 85, 5);
-  const resizeRN = bindAutoFitResize(node, root, 415, calcRNHeight, 5, 4, 12);
-
   node._craftySyncRefNormUI = () => {
     hideRNWidgets();
     renderRN();
-    resizeRN();
+    fit(true);
   };
   renderRN();
-  resizeRN();
+  const fit = addPanel(node, "crafty_ref_norm_ui", root, { width: 415, minWidth: 310 });
 }
 
 function applyPrettyWidgetLabels(node, nodeTypeName) {
@@ -4662,10 +4828,32 @@ app.registerExtension({
   name: EXT_NAME,
 
   async setup() {
+    window.addEventListener("message", onStudioMessage);
     registerStudioSidebarTab();
   },
 
+  /** A prompt in API format (Export API, or a picture without its workflow) sets the values one by one, after which no
+      node hears that it was loaded. The panels stayed on their defaults, and the first edit in the Director wiped its cast. */
+  afterConfigureGraph() {
+    for (const n of app.graph._nodes) if (n.type?.startsWith("Crafty") && !n._craftyConfigured) n.onConfigure?.(n.serialize());
+  },
+
   async beforeRegisterNodeDef(nodeType, nodeData) {
+    if (nodeData.name.startsWith("Crafty")) {
+      nodeType.prototype.refreshComboInNode = function (defs) { refreshPanelLists(this, defs); };
+
+      // A panel is saved as one more value, "", after the settings. ComfyUI counts the values to see how old a file is.
+      // Where it restores them by place, as older versions do, that one too many moved every setting of the engine by one.
+      const configure = nodeType.prototype.configure;
+      nodeType.prototype.configure = function (info) {
+        const saved = info?.widgets_values;
+        const panel = this.widgets?.at(-1)?.name.startsWith("crafty_");
+        if (panel && Array.isArray(saved) && saved.at(-1) === "") info.widgets_values = saved.slice(0, -1);
+        this._craftyConfigured = true;
+        return configure.apply(this, arguments);
+      };
+    }
+
     if (CRAFTY_WIDGET_LABELS[nodeData.name]) {
       const origCreatedLbl = nodeType.prototype.onNodeCreated;
       nodeType.prototype.onNodeCreated = function () {
@@ -4783,6 +4971,13 @@ app.registerExtension({
         if (typeof this._craftySyncSeedUI === "function") this._craftySyncSeedUI();
         return res;
       };
+      const origOnExecuted = nodeType.prototype.onExecuted;
+      nodeType.prototype.onExecuted = function (message) {
+        const res = origOnExecuted ? origOnExecuted.apply(this, arguments) : undefined;
+        const used = message && Array.isArray(message.crafty_seed) ? message.crafty_seed[0] : null;
+        if (used !== null && typeof this._craftySeedUsed === "function") this._craftySeedUsed(used);
+        return res;
+      };
       return;
     }
 
@@ -4814,6 +5009,7 @@ app.registerExtension({
         if (saved && saved.filename && typeof this._craftySetVideoPreview === "function") {
           this._craftySetVideoPreview(saved);
         }
+        showNewestFilm(this);
         return res;
       };
       return;

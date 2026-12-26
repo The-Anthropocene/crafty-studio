@@ -3,6 +3,10 @@
 Every kernel operates strictly in float32 [T, H, W, 3] (range [0.0, 1.0]) so 10-bit
 masters never suffer 8-bit quantization banding between stages.
 
+One second in 2K is a gigabyte of float32. So nothing here holds a clip: the loader hands out an IMAGE that is still a video file
+(FramesInParts), what a kernel must know about the whole shot is measured in one pass over it, and the work itself is done on a few
+frames at a time, on the graphics card if there is one.
+
 Stage order matches standard DI finishing pipelines:
   1. Repair    -> apply_flat_field_float32 (removes fixed illumination/vignette/banding before tracking)
   2. Stabilise -> apply_temporal_deflicker_float32 (cut-aware luminance/chroma rolling stabilizer)
@@ -11,15 +15,142 @@ Stage order matches standard DI finishing pipelines:
 
 from __future__ import annotations
 
+import bisect
+import logging
 import math
 import os
+from collections.abc import Callable, Iterable, Iterator
 from typing import Any
 
-import numpy as np
 import torch
 import torch.nn.functional as F
 
+from ..adapters.minimax_h3 import _decode_audio_from_container, _upright
+from .frame_stream import FramesToDecode
+
+log = logging.getLogger("CraftyLLMShowrunner")
+
 _LUMA_W = (0.2126, 0.7152, 0.0722)  # Rec.709 luminance weights
+
+
+def _stop_if_cancelled() -> None:
+    try:
+        from comfy.model_management import throw_exception_if_processing_interrupted
+    except Exception:  # not inside ComfyUI
+        return
+    throw_exception_if_processing_interrupted()
+
+
+class FramesInParts(FramesToDecode):
+    """An IMAGE [frames, height, width, 3] that is made while somebody takes it, a few frames at a time.
+
+    parts_of() and Crafty Video Combine take it that way. Any other node gets a normal IMAGE, all of it in RAM."""
+
+    make: Callable[[], Iterable[torch.Tensor]]
+
+    @staticmethod
+    def of(frames: int, height: int, width: int, make: Callable[[], Iterable[torch.Tensor]]) -> torch.Tensor:
+        """`make` starts from the beginning each time it is called."""
+        self = torch.empty((frames, height, width, 3), device="meta").as_subclass(FramesInParts)
+        self.make, self.pictures = make, None
+        return self
+
+    def parts(self) -> Iterator[torch.Tensor]:
+        for part in self.make():
+            _stop_if_cancelled()
+            yield part
+            del part  # or it stays in RAM while the next one is made. The same goes for every `del` below
+
+    def stream(self, take: Callable[[torch.Tensor], None]) -> None:
+        for part in self.parts():
+            for frame in part:
+                take(frame)
+            del part, frame
+
+    def whole(self) -> torch.Tensor:
+        clip, at = torch.empty(self.shape), 0
+        for part in with_progress(self.parts(), self.shape[0]):
+            clip[at:at + len(part)] = part
+            at += len(part)
+            del part
+        return clip
+
+    def pick(self, numbers: list[int]) -> torch.Tensor:
+        """Only these frames. Nothing after the last one is made."""
+        found, at = {}, 0
+        for part in self.parts():
+            found.update({n: part[n - at].to("cpu", copy=True) for n in numbers if at <= n < at + len(part)})
+            at += len(part)
+            if at > max(numbers):
+                break
+        return torch.stack([found[n] for n in numbers])
+
+    @classmethod
+    def __torch_function__(cls, func: Any, types: Any, args: Any = (), kwargs: Any = None) -> Any:
+        # RelayVSR's conditioning asks for every 15th frame like this, and for no other
+        if getattr(func, "__name__", "") == "__getitem__" and type(args[1]) is list and args[0].pictures is None:
+            return args[0].pick(args[1])
+        return super().__torch_function__(func, types, args, kwargs)
+
+
+def parts_of(images: torch.Tensor, size: int) -> Iterator[torch.Tensor]:
+    """The frames of an IMAGE in order, `size` at a time. What is not made yet is never held in RAM as a whole."""
+    if not isinstance(images, FramesInParts) or images.pictures is not None:
+        yield from (images[i:i + size] for i in range(0, images.shape[0], size))
+        return
+    held: list[torch.Tensor] = []
+    left = images.shape[0]
+    for part in images.parts():
+        held.extend(part)
+        left -= len(part)
+        del part
+        while len(held) >= size or (held and not left):
+            some = torch.stack(held[:size])
+            del held[:size]
+            yield some
+            del some
+
+
+def with_progress(parts: Iterable[torch.Tensor], frames: int) -> Iterator[torch.Tensor]:
+    try:
+        import comfy.utils
+
+        bar = comfy.utils.ProgressBar(frames)
+    except Exception:  # not inside ComfyUI
+        bar = None
+    for part in parts:
+        count = len(part)
+        yield part
+        del part
+        if bar is not None:
+            bar.update(count)
+
+
+def few(height: int, width: int) -> int:
+    """How many frames of this size to work on at once: 200 MB of them, plus what the work itself needs."""
+    return max(1, min(24, 16 * 1024 ** 2 // (height * width)))
+
+
+def _on_card(part: torch.Tensor) -> torch.Tensor:
+    """A few frames as float32 RGB where the work is fast. Stays where it is outside ComfyUI, and on any card but NVIDIA's."""
+    device = part.device
+    try:
+        import comfy.model_management as mm
+
+        if device.type == "cpu" and mm.get_torch_device().type == "cuda":
+            device = mm.get_torch_device()
+    except Exception:  # not inside ComfyUI
+        pass
+    return part[..., :3].to(device=device, dtype=torch.float32)
+
+
+def _in_parts(images: torch.Tensor, work: Callable[[torch.Tensor, int], torch.Tensor]) -> torch.Tensor:
+    """`work` on a few frames at a time, given as RGB and the number of the first. The result is where `images` is."""
+    size = few(images.shape[1], images.shape[2])
+    out = images.clone().float() if images.shape[-1] > 3 else torch.empty(images.shape, device=images.device, dtype=torch.float32)
+    for first in range(0, images.shape[0], size):
+        out[first:first + size, ..., :3] = work(_on_card(images[first:first + size]), first)
+    return out
 
 
 def _gaussian_kernel_1d(radius: int, sigma: float, device: torch.device, dtype: torch.dtype) -> torch.Tensor:
@@ -207,61 +338,46 @@ def _apply_sobel_detail_preserve_bchw(orig: torch.Tensor, corr: torch.Tensor, de
     return (corr + weight * (hp_ref - hp_corr)).clamp(0.0, 1.0)
 
 
-def _mean_field(images: torch.Tensor, chunk_size: int):
-    t_len, h, w, _ = images.shape
-    dev = images.device
-    # MPS has no float64 tensors. Keep the wider temporal sums on CPU and CUDA.
-    acc_dtype = torch.float32 if dev.type == "mps" else torch.float64
+def _area(frames: torch.Tensor, size: tuple[int, int]) -> torch.Tensor:
+    """[B, C, H, W] made smaller by averaging. MPS can only do that by whole factors, so there it happens on the processor."""
+    if frames.device.type == "mps" and (frames.shape[-2] % size[0] or frames.shape[-1] % size[1]):
+        return F.interpolate(frames.cpu(), size=size, mode="area").to(frames.device)
+    return F.interpolate(frames, size=size, mode="area")
+
+
+def measure_flat_field(images: torch.Tensor, seen: Callable[[int, torch.Tensor], None] | None = None) -> tuple[Any, Any, Any]:
+    """What the flat field has to know about a whole shot, in one pass: its small mean picture, and the weave in it, standard and fine.
+
+    `seen` gets every few frames as they pass, with the number of the first."""
+    t_len, h, w = images.shape[:3]
     scale = min(1.0, 256.0 / float(max(h, w, 1)))
-    sh = max(8, int(round(h * scale)))
-    sw = max(8, int(round(w * scale)))
-    acc = torch.zeros((1, 3, sh, sw), device=dev, dtype=acc_dtype)
-    # MPS area pooling requires integral ratios. Sum first so only one RGB
-    # frame per chunk crosses to CPU for the same linear area resampling.
-    cpu_area = dev.type == "mps" and (h % sh != 0 or w % sw != 0)
-    for start in range(0, t_len, max(1, chunk_size)):
-        sl = images[start : start + chunk_size, ..., :3].float().movedim(-1, 1)
-        if cpu_area:
-            partial = sl.sum(dim=0, keepdim=True).cpu()
-            acc += F.interpolate(partial, size=(sh, sw), mode="area").to(dev)
-        else:
-            reduced = F.interpolate(sl, size=(sh, sw), mode="area")
-            acc += reduced.to(acc_dtype).sum(dim=0, keepdim=True)
-    mean_low = (acc / float(t_len)).float()
-
-    return mean_low
-
-
-def _weave_analysis(images: torch.Tensor, chunk_size: int, *, fine_mesh=False, both=False):
-    t_len, h, w, _ = images.shape
-    dev = images.device
-    # MPS has no float64 tensors. Keep the wider temporal sums on CPU and CUDA.
-    acc_dtype = torch.float32 if dev.type == "mps" else torch.float64
-    # Compute temporal mean luma at full res to isolate persistent periodic weave peaks
-    acc_l = torch.zeros((h, w), device=dev, dtype=acc_dtype)
-    for start in range(0, t_len, max(1, chunk_size)):
-        sl = images[start : start + chunk_size, ..., :3].float()
-        l_sl = _LUMA_W[0] * sl[..., 0] + _LUMA_W[1] * sl[..., 1] + _LUMA_W[2] * sl[..., 2]
-        acc_l += l_sl.to(acc_dtype).sum(dim=0)
-    mean_luma = (acc_l / float(t_len)).float()
+    size = max(8, int(round(h * scale))), max(8, int(round(w * scale)))
+    low = luma = 0
+    first = 0
+    for part in with_progress(parts_of(images, few(h, w)), t_len):
+        if seen is not None:
+            seen(first, part)
+        first += len(part)
+        rgb = _on_card(part).movedim(-1, 1)
+        # MPS has no float64 tensors. Keep the wider temporal sums on CPU and CUDA.
+        wide = torch.float32 if rgb.device.type == "mps" else torch.float64
+        low = low + _area(rgb, size).to(wide).sum(dim=0, keepdim=True)
+        luma = luma + (_LUMA_W[0] * rgb[:, 0] + _LUMA_W[1] * rgb[:, 1] + _LUMA_W[2] * rgb[:, 2]).to(wide).sum(dim=0)
+    mean_luma = (luma / float(t_len)).float()
     fft_pad = min(32, max(0, min(h, w) - 1))
 
-    def detect(fine):
-        # Desktop fine_weave_fft search range. Keep the wider legacy range for coarse screens.
-        options = dict(period_min_px=3.0, period_max_px=24.0, peak_ratio_threshold=7.0,
-                       fft_highpass_sigma=10.0) if fine else {}
-        peaks, shape = _detect_offaxis_fft_peaks_torch(mean_luma, fft_pad_px=fft_pad, **options)
-        return peaks, shape, fft_pad
+    def weave(**options):
+        return (*_detect_offaxis_fft_peaks_torch(mean_luma, fft_pad_px=fft_pad, **options), fft_pad)
 
-    # Preview can switch bands without retaining full frames or computing the mean twice.
-    return (detect(False), detect(True)) if both else detect(fine_mesh)
+    # Desktop fine_weave_fft search range. Keep the wider legacy range for coarse screens.
+    fine = weave(period_min_px=3.0, period_max_px=24.0, peak_ratio_threshold=7.0, fft_highpass_sigma=10.0)
+    return (low / float(t_len)).float(), weave(), fine
 
 
 def apply_flat_field_float32(
     images: torch.Tensor,
     strength: float = 0.35,
     blur_radius: int = 48,
-    chunk_size: int = 24,
     mode: str = "Guided (Vignette / Overlay)",
     detail_preserve: float = 0.35,
     chroma_strength: float = 0.60,
@@ -282,18 +398,18 @@ def apply_flat_field_float32(
     if st <= 1e-4 or images.ndim != 4 or images.shape[0] == 0:
         return images
 
-    t_len, h, w, _ = images.shape
-    dev = images.device
+    h, w = images.shape[1:3]
     m_low = str(mode or "guided").lower()
     do_guided = ("guided" in m_low) or ("hybrid" in m_low) or ("vignette" in m_low)
     do_fft = ("fft" in m_low) or ("weave" in m_low) or ("hybrid" in m_low)
     if not do_guided and not do_fft:
         do_guided = True
 
-    # A tuner sample reuses the full shot's statistics, never a single-frame estimate.
+    # A few frames of a shot need the statistics of all of it, never an estimate from themselves.
+    mean_low, *weaves = _calibration or measure_flat_field(images)
+    dev = _on_card(images[:1]).device
     gain_delta_bchw = None
     if do_guided:
-        mean_low = _mean_field(images, chunk_size) if _calibration is None else _calibration[0]
         sh, sw = mean_low.shape[-2:]
         scale = min(1.0, 256.0 / float(max(h, w, 1)))
         max_rad = max(2, min(sh, sw) // 6)
@@ -307,26 +423,22 @@ def apply_flat_field_float32(
         pat_eff = luma_p + chroma_p * max(0.0, min(1.0, float(chroma_strength)))
         gain_low = torch.exp(-pat_eff * st).clamp(0.65, 1.50)
         gain_full = F.interpolate(gain_low, size=(h, w), mode="bicubic", align_corners=False).clamp(0.65, 1.50)
-        gain_delta_bchw = gain_full - 1.0
+        gain_delta_bchw = (gain_full - 1.0).to(dev)
 
     notch_mask = None
     fft_pad = 0
     if do_fft and notch_depth > 0:
-        peaks, fft_shape, fft_pad = (
-            _weave_analysis(images, chunk_size, fine_mesh=fine_mesh)
-            if _calibration is None else _calibration[2 if fine_mesh else 1]
-        )
+        peaks, fft_shape, fft_pad = weaves[1 if fine_mesh else 0]
         if peaks:
             notch_mask = _build_soft_notch_mask_torch(
                 fft_shape, peaks, notch_depth=min(1.0, notch_depth * st),
                 notch_radius_scale=max(0.5, min(4.0, notch_width)), device=dev,
             ).unsqueeze(0).unsqueeze(0)
 
-    out = images.clone().float()
     black_off = 6.0 / 255.0
-    for start in range(0, t_len, max(1, chunk_size)):
-        end = min(t_len, start + chunk_size)
-        orig_bchw = out[start:end, ..., :3].movedim(-1, 1)
+
+    def correct(part: torch.Tensor, _first: int) -> torch.Tensor:
+        orig_bchw = part.movedim(-1, 1)
         blk = orig_bchw
         if gain_delta_bchw is not None:
             blk = (blk + (blk + black_off) * gain_delta_bchw).clamp(0.0, 1.0)
@@ -340,33 +452,65 @@ def apply_flat_field_float32(
             blk = (blk + (y_out - y)).clamp(0.0, 1.0)
             if float(detail_preserve) > 1e-4:
                 blk = _apply_sobel_detail_preserve_bchw(orig_bchw, blk, detail_preserve)
-        out[start:end, ..., :3] = blk.movedim(1, -1).clamp(0.0, 1.0)
-    return out
+        return blk.movedim(1, -1)
+
+    return _in_parts(images, correct)
 
 
-def detect_scene_cuts_float32(images: torch.Tensor, threshold: float = 0.22) -> list[int]:
-    """Return 0-based frame indices where a hard scene cut occurs (plus 0 and T)."""
-    t_len = int(images.shape[0])
-    if t_len <= 1:
-        return [0, t_len]
-    thr = max(0.05, float(threshold))
-    cuts = [0]
-    # Only cut detection needs the area thumbnail. Keep the full clip on its device.
-    cpu_area = images.device.type == "mps" and (images.shape[1] % 32 != 0 or images.shape[2] % 32 != 0)
+def new_scene(before: torch.Tensor, after: torch.Tensor) -> bool:
+    """Whether two [3, 32, 32] thumbnails show different pictures, rather than the same one brighter, darker or a little later.
 
-    def thumbnail(i: int) -> torch.Tensor:
-        frame = images[i : i + 1, ..., :3].float().movedim(-1, 1)
-        return F.interpolate(frame.cpu() if cpu_area else frame, size=(32, 32), mode="area")
+    How far apart they are does not tell: a flash is further from its neighbours than most cuts. So compare what is where."""
+    if float((after - before).abs().mean()) < 0.02:  # nearly the same, or nearly nothing to see in a fade
+        return False
+    weights = before.new_tensor(_LUMA_W)
+    a, b = (torch.tensordot(weights, t, dims=1).flatten() for t in (before, after))
+    a, b = a - a.mean(), b - b.mean()
+    if max(float(a.std()), float(b.std())) < 0.01:  # two empty pictures: only the light changed
+        return False
+    return float((a * b).sum()) <= 0.5 * float(a.norm() * b.norm())
 
-    prev_ds = thumbnail(0)
-    for i in range(1, t_len):
-        cur_ds = thumbnail(i)
-        diff = float((cur_ds - prev_ds).abs().mean().item())
-        if diff >= thr:
-            cuts.append(i)
-        prev_ds = cur_ds
-    cuts.append(t_len)
-    return cuts
+
+def deflicker_gains(
+    images: torch.Tensor, strength: float = 0.35, window: int = 5, cut_threshold: float = 0.22
+) -> tuple[torch.Tensor, int]:
+    """What to multiply every frame with against flicker, [frames, 1, 1, 3], and the number of hard cuts. Takes one pass.
+
+    Every scene is evened out by itself, so none is pulled towards the light of the next one. A single flash above
+    `cut_threshold` counts as a scene too, and survives."""
+    st = max(0.0, min(1.0, float(strength)))
+    half = max(3, int(window) | 1) // 2  # odd window >= 3
+    means: list[torch.Tensor] = []
+    cuts, before = [0], None
+    for part in with_progress(parts_of(images, few(images.shape[1], images.shape[2])), images.shape[0]):
+        rgb = _on_card(part).movedim(-1, 1)
+        for frame, small in zip(rgb.mean(dim=(2, 3)).cpu(), _area(rgb, (32, 32)).cpu(), strict=True):
+            if before is not None:
+                apart = float((small - before).abs().mean())
+                if apart >= max(0.05, float(cut_threshold)) or new_scene(before, small):
+                    cuts.append(len(means))
+            means.append(frame)
+            before = small
+    cuts.append(len(means))
+
+    rgb_means = torch.stack(means)  # [T, 3]
+    luma = (rgb_means * torch.tensor(_LUMA_W)).sum(dim=-1, keepdim=True).clamp_min(1e-4)  # [T, 1]
+    gains = torch.ones_like(rgb_means)
+    for s0, s1 in zip(cuts, cuts[1:]):
+        if s1 - s0 < 3:
+            continue
+        for i in range(s0, s1):
+            lo, hi = max(s0, i - half), min(s1, i + half + 1)
+            # Trimmed temporal mean (drops min & max when window >= 5) so alternating 2-frame
+            # flicker smooths cleanly while single-frame flashes/outliers never pull neighbors
+            win_luma, win_rgb = luma[lo:hi], rgb_means[lo:hi]
+            if hi - lo >= 5:
+                win_luma, win_rgb = (torch.sort(x, dim=0)[0][1:-1] for x in (win_luma, win_rgb))
+            luma_gain = (win_luma.mean(dim=0) / luma[i]).clamp(0.82, 1.22)
+            # Blend 70% luma gain + 30% gentle per-channel balance so color casts don't flicker either
+            ch_gain = (win_rgb.mean(dim=0) / rgb_means[i].clamp_min(1e-4)).clamp(0.88, 1.14)
+            gains[i] = 1.0 + st * (0.70 * luma_gain + 0.30 * ch_gain - 1.0)
+    return gains[:, None, None, :], len(cuts) - 2
 
 
 def apply_temporal_deflicker_float32(
@@ -375,61 +519,11 @@ def apply_temporal_deflicker_float32(
     window: int = 5,
     cut_threshold: float = 0.22,
 ) -> tuple[torch.Tensor, int]:
-    """Cut-aware float32 temporal deflicker (stabilizes luminance + gentle chroma exposure).
-
-    Automatically splits the sequence at hard cuts (and ignores single-frame flashes above
-    cut_threshold) so cuts never bleed across boundaries and intentional flashes survive.
-    Returns (stabilized_images, detected_cut_count).
-    """
-    st = max(0.0, min(1.0, float(strength)))
-    t_len = int(images.shape[0])
-    if st <= 1e-4 or t_len < 3:
+    """Cut-aware float32 temporal deflicker (stabilizes luminance + gentle chroma exposure). Returns (images, cuts)."""
+    if float(strength) <= 1e-4 or images.shape[0] < 3:
         return images, 0
-
-    win = max(3, int(window) | 1)  # odd window >= 3
-    half = win // 2
-    cuts = detect_scene_cuts_float32(images, threshold=cut_threshold)
-    num_cuts = max(0, len(cuts) - 2)
-
-    # Per-frame RGB means [T, 3]
-    rgb_means = images[..., :3].float().mean(dim=(1, 2))  # [T, 3]
-    w_vec = torch.tensor(_LUMA_W, device=images.device, dtype=torch.float32)
-    luma = (rgb_means * w_vec).sum(dim=-1, keepdim=True).clamp_min(1e-4)  # [T, 1]
-
-    out = images.clone().float()
-    for seg_idx in range(len(cuts) - 1):
-        s0, s1 = cuts[seg_idx], cuts[seg_idx + 1]
-        seg_len = s1 - s0
-        if seg_len < 3:
-            continue
-        seg_luma = luma[s0:s1]  # [L, 1]
-        seg_rgb = rgb_means[s0:s1]  # [L, 3]
-        for local_i in range(seg_len):
-            lo = max(0, local_i - half)
-            hi = min(seg_len, local_i + half + 1)
-            # Trimmed temporal mean (drops min & max when window >= 5) so alternating 2-frame
-            # flicker smooths cleanly while single-frame flashes/outliers never pull neighbors
-            win_luma = seg_luma[lo:hi]
-            win_rgb = seg_rgb[lo:hi]
-            if win_luma.shape[0] >= 5:
-                s_l, _ = torch.sort(win_luma, dim=0)
-                s_r, _ = torch.sort(win_rgb, dim=0)
-                target_luma = s_l[1:-1].mean(dim=0)
-                target_rgb = s_r[1:-1].mean(dim=0)
-            else:
-                target_luma = win_luma.mean(dim=0)
-                target_rgb = win_rgb.mean(dim=0)
-
-            luma_gain = (target_luma / seg_luma[local_i].clamp_min(1e-4)).clamp(0.82, 1.22)
-            # Blend 70% luma gain + 30% gentle per-channel balance so color casts don't flicker either
-            ch_gain = (target_rgb / seg_rgb[local_i].clamp_min(1e-4)).clamp(0.88, 1.14)
-            combined_gain = 0.70 * luma_gain + 0.30 * ch_gain
-            gain = (1.0 + st * (combined_gain - 1.0)).view(1, 1, 3)
-
-            idx = s0 + local_i
-            out[idx, ..., :3] = (out[idx, ..., :3] * gain).clamp(0.0, 1.0)
-
-    return out, num_cuts
+    gains, cuts = deflicker_gains(images, strength, window, cut_threshold)
+    return _in_parts(images, lambda part, first: (part * gains[first:first + len(part)].to(part.device)).clamp_(0.0, 1.0)), cuts
 
 
 def apply_finish_float32(
@@ -440,11 +534,12 @@ def apply_finish_float32(
     saturation: float = 1.0,
     film_grain: float = 0.0,
     grain_seed: int = 42,
-    chunk_size: int = 16,
+    first_frame: int = 0,
 ) -> torch.Tensor:
     """Float32 DI Finish pass: Exposure -> Contrast -> Saturation -> Luma Unsharp -> Filmic Grain (last!).
 
-    All parameters at neutral defaults (0.0 / 1.0) return the input untouched in 0.000s.
+    All parameters at neutral defaults (0.0 / 1.0) return the input untouched in 0.000s. `first_frame` is the place of
+    `images` in the film: every frame gets its own grain, the same one however the film is divided.
     """
     sh = max(0.0, min(2.0, float(sharpen)))
     ev = max(-2.0, min(2.0, float(exposure_ev)))
@@ -462,18 +557,10 @@ def apply_finish_float32(
     if is_noop or images.ndim != 4 or images.shape[0] == 0:
         return images
 
-    t_len = int(images.shape[0])
-    out = images.clone().float()
-    w_vec = torch.tensor(_LUMA_W, device=out.device, dtype=torch.float32).view(1, 1, 1, 3)
     exp_mul = float(2.0 ** ev) if abs(ev) > 1e-4 else 1.0
 
-    gen = torch.Generator(device=out.device)
-    gen.manual_seed(int(grain_seed) & 0x7FFFFFFF)
-
-    for start in range(0, t_len, max(1, chunk_size)):
-        end = min(t_len, start + chunk_size)
-        blk = out[start:end, ..., :3]
-
+    def develop(blk: torch.Tensor, first: int) -> torch.Tensor:
+        w_vec = torch.tensor(_LUMA_W, device=blk.device, dtype=torch.float32).view(1, 1, 1, 3)
         # 1. Exposure (EV stops)
         if abs(ev) > 1e-4:
             blk = blk * exp_mul
@@ -502,14 +589,79 @@ def apply_finish_float32(
             env = 4.0 * luma * (1.0 - luma)
             env = 0.25 + 0.75 * env
             # Mostly monochromatic organic grain + 15% subtle chroma texture
-            mono_n = torch.randn((b_c, h_c, w_c, 1), generator=gen, device=blk.device, dtype=torch.float32)
-            rgb_n = torch.randn((b_c, h_c, w_c, 3), generator=gen, device=blk.device, dtype=torch.float32)
-            noise = (0.85 * mono_n + 0.15 * rgb_n) * (gr * 0.45) * env
-            blk = blk + noise
+            gen = torch.Generator(device=blk.device)
+            noise = torch.empty((b_c, h_c, w_c, 4), device=blk.device)
+            for i in range(b_c):
+                gen.manual_seed((int(grain_seed) * 1_000_003 + first_frame + first + i) & 0x7FFFFFFFFFFF)
+                noise[i].normal_(generator=gen)
+            blk = blk + (0.85 * noise[..., :1] + 0.15 * noise[..., 1:]) * (gr * 0.45) * env
+        return blk.clamp(0.0, 1.0)
 
-        out[start:end, ..., :3] = blk.clamp(0.0, 1.0)
+    return _in_parts(images, develop)
 
-    return out
+
+def _sound_from(container: Any, begin: float, seconds: float) -> dict[str, Any] | None:
+    """The first sound track from `begin` on, a time in the file, and `seconds` long at most. 0 takes all of it.
+
+    A track may start later than the picture. Then the gap is silence, or everybody would speak too early."""
+    track = container.streams.audio[0]
+    starts = float((track.start_time or 0) * (track.time_base or 0))
+    sound = _decode_audio_from_container(container, begin + seconds - starts if seconds else 1e6)
+    if sound is None:
+        return None
+    rate = sound["sample_rate"]
+    skip = round((begin - starts) * rate)
+    wave = sound["waveform"][..., skip:] if skip > 0 else F.pad(sound["waveform"], (-skip, 0))
+    if seconds:
+        wave = wave[..., :round(seconds * rate)]
+    return {**sound, "waveform": wave.contiguous()} if wave.shape[-1] else None
+
+
+def _film_times(path: str) -> tuple[list[int] | None, list[float], float]:
+    """When each picture of a video is shown, without decoding any: in the file's own ticks, in seconds, and its frame rate."""
+    import av
+
+    with av.open(path) as container:
+        if not container.streams.video:
+            raise ValueError(f"[CraftyMediaLoader] No video stream in {path}")
+        track = container.streams.video[0]
+        fps = float(track.average_rate or track.base_rate or 24.0)
+        # A clip cut without encoding still holds the pictures in front of the cut, marked as hidden
+        pictures = [p for p in container.demux(track) if p.size and not p.is_discard]
+        if not pictures:
+            raise ValueError(f"[CraftyMediaLoader] There is not one picture in {path}")
+        ticks = [p.pts for p in pictures]
+        if "avi" in container.format.name or None in ticks:  # an AVI knows only the order. What stands in pts is a guess
+            places = [i if p.dts is None else p.dts * track.time_base * fps for i, p in enumerate(pictures)]
+            return None, [float(place) / fps for place in sorted(places)], fps
+        ticks.sort()
+        return ticks, [float(t * track.time_base) for t in ticks], fps
+
+
+def _read_pictures(path: str, ticks: list[int] | None, wanted: dict[int, int]) -> Iterator[tuple[int, torch.Tensor]]:
+    """The pictures of a video whose numbers are in `wanted`, in order, each with its number."""
+    import av
+
+    first, last = min(wanted), max(wanted)
+    for jump in (True, False) if ticks and first > 48 else (False,):
+        with av.open(path) as container:
+            track = container.streams.video[0]
+            track.codec_context.thread_type = "AUTO"
+            if jump:
+                container.seek(ticks[first], stream=track)
+            number = -1
+            for frame in container.decode(track):
+                _stop_if_cancelled()
+                number = bisect.bisect_left(ticks, frame.pts) if ticks and frame.pts is not None else number + 1
+                if jump and number > first:
+                    break  # landed behind it: read from the start instead
+                jump = False
+                if number in wanted:
+                    yield number, _upright(frame, frame.format.components[0].bits > 8)
+                if number >= last:
+                    return
+            else:
+                return
 
 
 def load_video_range_float32(
@@ -518,7 +670,11 @@ def load_video_range_float32(
     duration_seconds: float = 0.0,
     force_fps: float = 0.0,
 ) -> tuple[torch.Tensor, dict[str, Any] | None, float, dict[str, Any]]:
-    """Decode a video range via PyAV preserving 10-bit precision into float32 [T, H, W, 3] + synced AUDIO.
+    """A video range via PyAV preserving 10-bit precision as float32 [T, H, W, 3] + synced AUDIO. The pictures stay in the file
+    until somebody takes them, and leave it a few at a time.
+
+    With `force_fps` the clip keeps its speed: at 24, of the 60 pictures a phone films in a second only the 24 that are
+    due are used, and of a slower clip each one shows for longer.
 
     Returns (images_float32, audio_dict_or_none, effective_fps, meta_dict).
     """
@@ -526,100 +682,61 @@ def load_video_range_float32(
 
     if not path or not os.path.isfile(path):
         raise FileNotFoundError(f"[CraftyMediaLoader] Video file not found: {path!r}")
-
     start_s = max(0.0, float(start_seconds or 0.0))
     dur_s = max(0.0, float(duration_seconds or 0.0))
 
-    frames_f32: list[np.ndarray] = []
-    audio_dict: dict[str, Any] | None = None
-    src_fps = 24.0
-    bit_depth = 8
-    total_src_frames = 0
+    ticks, times, src_fps = _film_times(path)
+    eff_fps = float(force_fps or 0.0) or src_fps
+    most = max(1, round(dur_s * eff_fps)) if dur_s > 0.0 else 10**9
+    shown: dict[int, int] = {}  # which pictures are due, and for how many frames each one shows
+    count = 0
+    for i, now in enumerate(times):
+        due = i - round(start_s * src_fps)
+        if force_fps:
+            due = math.floor((now - times[0] - start_s) * eff_fps + 0.499)  # at half the rate every other one, not the first two
+        if due >= count:
+            upto = min(due + 1, most)
+            shown[i], count = upto - count, upto
+            if count >= most:
+                break
+    if not shown:
+        raise ValueError(f"[CraftyMediaLoader] {os.path.basename(path)} is {len(times) / src_fps:.2f} s long, so it has nothing at {start_s:.2f} s.")
+    if force_fps:  # the last picture lasts as long as in the file
+        upto = min(most, round((times[-1] - times[0] + 1 / src_fps - start_s) * eff_fps))
+        shown[max(shown)] += max(0, upto - count)
+        count = max(count, upto)
 
     with av.open(path) as container:
-        if not container.streams.video:
-            raise ValueError(f"[CraftyMediaLoader] No video stream in {path}")
-        vstream = container.streams.video[0]
-        vstream.thread_type = "AUTO"
-        if vstream.average_rate:
-            src_fps = float(vstream.average_rate)
-        elif vstream.base_rate:
-            src_fps = float(vstream.base_rate)
-        eff_fps = float(force_fps) if float(force_fps or 0.0) > 0.0 else src_fps
+        first = next(container.decode(video=0))
+        height, width = _upright(first).shape[:2]
+        has_track = bool(container.streams.audio)
+        audio_dict = _sound_from(container, times[0] + start_s, dur_s) if has_track else None
+    if has_track and audio_dict is None:
+        log.warning(f"[CraftyMediaLoader] The sound of {os.path.basename(path)} cannot be read, or there is none in this range.")
 
-        pix_fmt = str(getattr(vstream.codec_context, "pix_fmt", "") or "")
-        is_10bit = any(tok in pix_fmt for tok in ("10", "12", "16", "p010"))
-        bit_depth = 10 if is_10bit else 8
+    def pictures() -> Iterator[torch.Tensor]:
+        have, picture = 0, None
+        for number, picture in _read_pictures(path, ticks, shown):
+            for _ in range(shown[number]):
+                yield picture[None]
+                have += 1
+        if picture is None:
+            raise ValueError(f"[CraftyMediaLoader] No picture of {path} could be decoded.")
+        if have < count:
+            log.warning(f"[CraftyMediaLoader] {os.path.basename(path)} breaks off after {have} of {count} pictures. The last one is held.")
+        for _ in range(count - have):
+            yield picture[None]
 
-        start_frame = int(round(start_s * src_fps))
-        max_frames = int(round(dur_s * src_fps)) if dur_s > 0.0 else 0
-        end_frame = (start_frame + max_frames) if max_frames > 0 else 0
-
-        idx = 0
-        for frame in container.decode(video=0):
-            if idx >= start_frame:
-                if is_10bit:
-                    arr16 = frame.to_ndarray(format="rgb48le")
-                    frames_f32.append(arr16.astype(np.float32) * (1.0 / 65535.0))
-                else:
-                    arr8 = frame.to_ndarray(format="rgb24")
-                    frames_f32.append(arr8.astype(np.float32) * (1.0 / 255.0))
-            idx += 1
-            if end_frame > 0 and idx >= end_frame:
-                break
-        total_src_frames = idx
-
-        # Extract exact time-aligned audio slice
-        if container.streams.audio:
-            try:
-                astream = container.streams.audio[0]
-                sr = int(astream.rate or 44100)
-                container.seek(0)
-                chunks: list[np.ndarray] = []
-                for af in container.decode(audio=0):
-                    a = af.to_ndarray()
-                    if a.ndim == 1:
-                        a = a[None, :]
-                    elif a.shape[0] > a.shape[1] and a.shape[1] <= 8:
-                        a = a.T
-                    if np.issubdtype(a.dtype, np.integer):
-                        a = a.astype(np.float32) / float(max(1, np.iinfo(a.dtype).max))
-                    else:
-                        a = a.astype(np.float32)
-                    chunks.append(a)
-                if chunks:
-                    wf = np.concatenate(chunks, axis=-1)
-                    s_samp = int(round(start_s * sr))
-                    if dur_s > 0.0:
-                        e_samp = s_samp + int(round(dur_s * sr))
-                        wf = wf[:, s_samp:e_samp]
-                    elif s_samp > 0:
-                        wf = wf[:, s_samp:]
-                    if wf.shape[-1] > 0:
-                        audio_dict = {
-                            "waveform": torch.from_numpy(wf.copy()).unsqueeze(0).contiguous(),
-                            "sample_rate": sr,
-                        }
-            except Exception:
-                audio_dict = None
-
-    if not frames_f32:
-        raise ValueError(
-            f"[CraftyMediaLoader] Decoded 0 frames from {path} "
-            f"(start_seconds={start_s}, duration_seconds={dur_s}, src_fps={src_fps:.2f})."
-        )
-
-    tensor = torch.from_numpy(np.stack(frames_f32, axis=0)).contiguous()
     meta = {
-        "width": int(tensor.shape[2]),
-        "height": int(tensor.shape[1]),
-        "frames": int(tensor.shape[0]),
+        "width": width,
+        "height": height,
+        "frames": count,
         "src_fps": src_fps,
         "eff_fps": eff_fps,
-        "bit_depth": bit_depth,
+        "bit_depth": first.format.components[0].bits,
         "has_audio": audio_dict is not None,
+        "unread_audio": has_track and audio_dict is None,
         "start_seconds": start_s,
-        "duration_seconds": float(tensor.shape[0]) / max(1.0, eff_fps),
-        "total_decoded_idx": total_src_frames,
+        "duration_seconds": count / max(1.0, eff_fps),
     }
-    return tensor, audio_dict, eff_fps, meta
+    return FramesInParts.of(count, height, width, pictures), audio_dict, eff_fps, meta

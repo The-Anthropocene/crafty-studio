@@ -7,6 +7,7 @@ Saves MiniMax H3 NestedTensor (video + audio) or generic video latents under:
 
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import re
@@ -19,6 +20,7 @@ from pathlib import Path
 from typing import Any
 
 import torch
+from safetensors import safe_open
 from safetensors.torch import load_file, save_file
 
 _PACKAGE_DIR = Path(__file__).resolve().parent
@@ -28,7 +30,10 @@ _LOCK = threading.Lock()
 
 
 def sanitize_id(raw: str, fallback: str = "default") -> str:
-    cleaned = re.sub(r"[^a-zA-Z0-9_-]+", "_", (raw or "").strip()).strip("_")[:80]
+    raw = (raw or "").strip()
+    cleaned = re.sub(r"[^a-zA-Z0-9_-]+", "_", raw).strip("_")[:80]
+    if not raw.isascii() and not re.search("[a-zA-Z]", cleaned):  # a name in another script: too little is left to tell it from the next one
+        cleaned = f"{cleaned}_{hashlib.sha1(raw.encode()).hexdigest()[:8]}".strip("_")
     return cleaned or fallback
 
 
@@ -47,13 +52,25 @@ def get_session_dir(session_id: str, data_dir: str | Path | None = None, create:
     return sdir
 
 
+def _replace(src: str, dst: Path) -> None:
+    """os.replace, but patient: on Windows a virus scanner or indexer can hold the old file for a moment."""
+    for wait in (0.02, 0.05, 0.1, 0.2, 0.0):
+        try:
+            os.replace(src, dst)
+            return
+        except PermissionError:
+            if not wait:
+                raise
+            time.sleep(wait)
+
+
 def _atomic_save_safetensors(tensors: dict[str, torch.Tensor], dst: Path, metadata: dict[str, str]) -> None:
     dst.parent.mkdir(parents=True, exist_ok=True)
     fd, tmp_path = tempfile.mkstemp(prefix=".ckpt-", suffix=".tmp", dir=str(dst.parent))
     os.close(fd)
     try:
         save_file(tensors, tmp_path, metadata=metadata)
-        os.replace(tmp_path, dst)
+        _replace(tmp_path, dst)
     finally:
         if os.path.exists(tmp_path):
             try:
@@ -62,14 +79,17 @@ def _atomic_save_safetensors(tensors: dict[str, torch.Tensor], dst: Path, metada
                 pass
 
 
-def _atomic_write_json(obj: dict[str, Any], dst: Path) -> None:
+def _atomic_write_json(obj: Any, dst: Path) -> None:
+    """Write JSON so that a crash or a full disk leaves the old file, never half of a new one."""
     dst.parent.mkdir(parents=True, exist_ok=True)
     fd, tmp_path = tempfile.mkstemp(prefix=".meta-", suffix=".tmp", dir=str(dst.parent))
     os.close(fd)
     try:
         with open(tmp_path, "w", encoding="utf-8") as f:
-            json.dump(obj, f, indent=2, ensure_ascii=False)
-        os.replace(tmp_path, dst)
+            json.dump(obj, f, indent=2)
+            f.flush()
+            os.fsync(f.fileno())
+        _replace(tmp_path, dst)
     finally:
         if os.path.exists(tmp_path):
             try:
@@ -92,7 +112,9 @@ class ContinuityVault:
         *,
         clip_id: str | None = None,
         metadata: dict[str, Any] | None = None,
+        draft: torch.Tensor | None = None,
     ) -> tuple[str, dict[str, Any]]:
+        """`draft` is the video before its Hi-Res pass, if it had one. It is often smaller."""
         sid = sanitize_id(session_id, "default")
         cid = sanitize_id(clip_id, "") if clip_id else f"clip_{int(time.time() * 1000)}_{uuid.uuid4().hex[:6]}"
         sdir = get_session_dir(sid, self.data_dir, create=True)
@@ -102,6 +124,8 @@ class ContinuityVault:
         }
         if audio_latent is not None:
             tensors["audio"] = audio_latent.detach().to(device="cpu").contiguous()
+        if draft is not None:
+            tensors["draft"] = draft.detach().to(device="cpu").contiguous()
 
         now = time.time()
         meta: dict[str, Any] = {
@@ -148,14 +172,24 @@ class ContinuityVault:
         video = tensors["video"].clone()
         audio = tensors["audio"].clone() if "audio" in tensors else None
 
-        meta: dict[str, Any] = {}
-        js_path = sdir / f"{cid}.json"
-        if js_path.is_file():
-            try:
-                meta = json.loads(js_path.read_text(encoding="utf-8"))
-            except Exception:
-                meta = {}
-        return video, audio, meta
+        return video, audio, self.about(sid, cid)
+
+    def about(self, session_id: str, clip_id: str) -> dict[str, Any]:
+        """What was written down about a clip when it was saved: its size, length and what it went on from."""
+        path = get_session_dir(session_id, self.data_dir) / f"{sanitize_id(clip_id, '')}.json"
+        try:
+            return json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return {}
+
+    def has(self, session_id: str, clip_id: str) -> bool:
+        return bool(clip_id) and (get_session_dir(session_id, self.data_dir) / f"{sanitize_id(clip_id, '')}.safetensors").is_file()
+
+    def load_draft(self, session_id: str, clip_id: str) -> torch.Tensor | None:
+        """The video of a clip before its Hi-Res pass, if it had one."""
+        path = get_session_dir(sanitize_id(session_id, "default"), self.data_dir, create=False) / f"{sanitize_id(clip_id, '')}.safetensors"
+        with safe_open(str(path), framework="pt") as clip:
+            return clip.get_tensor("draft").clone() if "draft" in clip.keys() else None
 
     def list_clips(self, session_id: str) -> list[dict[str, Any]]:
         sid = sanitize_id(session_id, "default")
@@ -165,13 +199,7 @@ class ContinuityVault:
         clips: list[dict[str, Any]] = []
         for st_file in sdir.glob("*.safetensors"):
             cid = st_file.stem
-            js_file = sdir / f"{cid}.json"
-            meta: dict[str, Any] = {}
-            if js_file.is_file():
-                try:
-                    meta = json.loads(js_file.read_text(encoding="utf-8"))
-                except Exception:
-                    meta = {}
+            meta = self.about(sid, cid)
             st = st_file.stat()
             meta.setdefault("clip_id", cid)
             meta.setdefault("id", cid)

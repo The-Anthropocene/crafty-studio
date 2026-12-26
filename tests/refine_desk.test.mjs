@@ -26,13 +26,13 @@ function desk(mode) {
   const controls = {
     upscaler: mode, upscale_factor: 1.5, rtx_strength: 0.85, rtx_quality: 'HIGHBITRATE_ULTRA',
     rtx_denoise: 0, rtx_deblur: 0, flat_field_strength: 0.35,
+    saturation: 1, stream_quality: 10, sharpen: 0.25, deflicker_window: 5, seed: 42,
   };
   const widgets = Object.entries(controls).map(([name, value]) => ({name, value}));
   const bind = runInNewContext(attach + '\nattachRefineDeskUI', {
-    document, ensureStyles: noop, hideLoraUnderlyingWidget: noop, installExactDomComputeSize: noop,
-    bindAutoFitResize: () => noop, fetchJson: async () => ({}),
+    document, ensureStyles: noop, keepKeys: noop, hideLoraUnderlyingWidget: noop, fillInDates: noop, addPanel: () => noop, fetchJson: async () => ({}),
   });
-  bind({widgets, addDOMWidget: noop});
+  bind({widgets});
   const field = label => fields.find(el => el.firstChild?.textContent === label).children[1];
   return {
     field,
@@ -72,4 +72,16 @@ test('cleanup strengths stay independent and native presets cannot cancel VSR', 
   assert.equal(ui.field('RTX Denoise · 0 off').disabled, false);
   ui.change('Str', '1.25');
   assert.equal(ui.saved('flat_field_strength'), 1.25);
+});
+
+test('zero is a setting, and a box shows what the node got', () => {
+  const ui = desk(vsr);
+  for (const [label, name, typed, saved] of [
+    ['Saturation', 'saturation', '0', 0], ['QP', 'stream_quality', '0', 0], ['Seed', 'seed', '0', 0],
+    ['Sharpen', 'sharpen', '9', 1.5], ['Window (f)', 'deflicker_window', '6', 7], ['Saturation', 'saturation', '', 1],
+  ]) {
+    ui.change(label, typed);
+    assert.equal(ui.saved(name), saved, label);
+    assert.equal(ui.field(label).value, String(saved), label);
+  }
 });

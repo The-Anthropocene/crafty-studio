@@ -23,7 +23,7 @@
       "title": "Start Here · RefMod Maker Guide",
       "properties": {},
       "widgets_values": [
-        "# Crafty RefMod Maker — Pure Crafty v3.1\n\nBuilds reusable **`.safetensors` RefMod bundles** (`ComfyUI/models/refmods/`) that plug straight into **`01 - Crafty H3 Video`** (`Crafty Showrunner Director`) without re-uploading 10 images every run.\n\n### 30-Second Recipe\n1. Put **3–6 crisp photos of ONE character** into a folder (varied angles: front headshot, 3/4, profile, natural backgrounds).\n   - **Pro Tip:** Name your best tight front headshot `01_face.png` so it anchors the framing!\n2. Paste that folder path into **2 · Source Photo Folder** (absolute path, or folder name inside `ComfyUI/input/`).\n3. Give it a clean `name` (e.g. `Character_A`) in **3 · Extract H3 RefMod** and click **Queue**.\n   - **Why `Full Reference` (`704px`) for Faces?** Preserves crisp facial geometry. Keep stacks lean (`3–6` photos) because each stacked photo adds ~1,000–1,400 DiT + Qwen-VL tokens during generation.\n   - **Why `Compressed Reference` for Styles/Outfits?** Tiny token budget (`~50–512 tok`), great for lighting/costumes — avoid for faces.\n4. Check **4 · Sanity Preview** to confirm Frame 1 decoded cleanly out of the saved `.safetensors`.\n5. In **`01 - Crafty H3 Video`**, click `↻` in Showrunner Director's **RefMods** section, pick `Character_A`, and reference it as `<RefMod 1:Character_A>`!\n"
+        "# Crafty RefMod Maker · Pure Crafty v3.1\n\nPacks photos of one person into a reusable **`.safetensors` RefMod** (`ComfyUI/models/refmods/`) for the **RefMods** list in **`01 - Crafty H3 Video`** and in the Showrunner.\n\n**Still have the photos on this PC?** Add them to the Cast and save the cast instead. H3 reads the same there, and every photo keeps its own shape. A RefMod can be as good as its photos, never better. It is for sharing a person, or for a PC without the photos.\n\n### 30-Second Recipe\n1. Put **3 or 4 sharp photos of ONE person** into a folder: a close-up from the front, one from the side, one full body. **Photos only**: of a clip, five frames would be left. Prepare clips with workflow 04.\n   - **Give all of them the same shape, best 3:4 upright.** The first one by name sets the shape. From a photo of another shape this node cuts off what does not fit: a landscape photo among upright ones loses half its width.\n   - **Crop them first.** A face that fills the photo gets about ten times the detail of one in a full-body shot, for the same tokens. Photos straight from a phone can also lie on their side here. Saving the crop puts them right.\n2. Paste that folder path into **2 · Source Photo Folder** (absolute path, or folder name inside `ComfyUI/input/`).\n3. Give it a clean `name` (e.g. `Character_A`) in **3 · Extract H3 RefMod** and click **Queue**.\n   - **`Full Reference` at `896` px** is the size of a normal reference picture: a 3:4 photo goes in at 896 x 1184. In every step it adds about 1,040 tokens for H3 and as many for the text encoder.\n   - **`Compressed Reference`** keeps about 50 tokens of a photo and spreads them over the whole picture. H3 takes that for a blurry photo, and the video turns soft. Only for colours and light, never for a person.\n   - **`image_refs = separate`** saves every photo as its own picture. Stacked, H3 reads them as a clip right before your video. The Director also takes older stacked RefMods apart, so you need not make them again.\n4. Look at **4 · Sanity Check Decode**. Set its `index` to 1, 2 and so on for the other photos: is any head cut off, does anybody lie on their side?\n5. In **`01 - Crafty H3 Video`**, click `↻` in Showrunner Director's **RefMods** section, pick `Character_A`, and use the picture number it shows there in your prompt, such as `<Picture 2>`. Every photo in a RefMod is a picture, so one with four can be `<Picture 2-5>`. H3 reads nine pictures in a take, the cast included.\n"
       ],
       "color": "#1e293b",
       "bgcolor": "#0f172a"
@@ -33,11 +33,11 @@
       "type": "MarkdownNote",
       "pos": [
         40,
-        545
+        551
       ],
       "size": [
         420,
-        325
+        319
       ],
       "flags": {},
       "order": 1,
@@ -47,7 +47,7 @@
       "title": "Model Links & Storage Folders",
       "properties": {},
       "widgets_values": [
-        "## Model Links & Required Pack\n\n### Video VAE (1-Click Auto-Download Supported)\n- **H3 Video VAE (Full FP16):** [minimax_h3_video_vae_fp16.safetensors](https://huggingface.co/Comfy-Org/MiniMax-H3/resolve/main/vae/minimax_h3_video_vae_fp16.safetensors) (`4.85 GB`) -> `ComfyUI/models/vae/`\n\n> **Why Full FP16 instead of INT8 Sol VAE here?** RefMod extraction only runs **once** per character — using full FP16 Video VAE bakes cleaner facial & skin micro-detail into every future render that uses the RefMod.\n\n### Required Custom Node Pack\n- `ComfyUI-MiniMaxH3Mod` *(provides Folder Loader, Extract & Inspect nodes)*\n\n### Storage Layout\n```text\nComfyUI/models/\n├── vae/\n│   └── minimax_h3_video_vae_fp16.safetensors\n└── refmods/\n    └── <your_character>.safetensors  (auto-created on Queue!)\n```\n"
+        "## Model Links & Required Pack\n\n### Video VAE (1-Click Auto-Download Supported)\n- **H3 Video VAE (Full FP16):** [minimax_h3_video_vae_fp16.safetensors](https://huggingface.co/Comfy-Org/MiniMax-H3/resolve/main/vae/minimax_h3_video_vae_fp16.safetensors) (`4.85 GB`) -> `ComfyUI/models/vae/`\n\n> **Why Full FP16 instead of INT8 Sol VAE here?** RefMod extraction only runs **once** per character, and the full FP16 Video VAE bakes cleaner facial & skin micro-detail into every future render that uses the RefMod.\n\n### Required Custom Node Pack\n- `ComfyUI-MiniMaxH3Mod` *(provides Folder Loader, Extract & Inspect nodes)*\n\n### Storage Layout\n```text\nComfyUI/models/\n├── vae/\n│   └── minimax_h3_video_vae_fp16.safetensors\n└── refmods/\n    └── <your_character>.safetensors  (auto-created on Queue!)\n```\n"
       ],
       "color": "#14532d",
       "bgcolor": "#052e16"
@@ -102,7 +102,7 @@
       "type": "MiniMaxH3RefModFolderLoader",
       "pos": [
         495,
-        185
+        206
       ],
       "size": [
         400,
@@ -126,15 +126,15 @@
           "links": []
         }
       ],
-      "title": "2 · Source Photo Folder (3-6 Angles)",
+      "title": "2 · Source Photo Folder (3 or 4 Photos)",
       "properties": {
         "Node name for S&R": "MiniMaxH3RefModFolderLoader"
       },
       "widgets_values": [
         "",
-        12,
-        240,
-        1024
+        9,
+        5,
+        2048
       ],
       "color": "#1e3a5f",
       "bgcolor": "#0f172a"
@@ -188,7 +188,7 @@
         "Full Reference",
         "identity",
         0.0,
-        704,
+        896,
         16,
         16,
         16,
@@ -199,9 +199,10 @@
         0,
         "",
         true,
-        "example_subject",
+        "manual",
         "",
-        "example_subject"
+        "truncate",
+        "separate"
       ],
       "color": "#312e81",
       "bgcolor": "#0f172a"
@@ -269,11 +270,11 @@
       "type": "PreviewImage",
       "pos": [
         1395,
-        295
+        346
       ],
       "size": [
         360,
-        345
+        294
       ],
       "flags": {},
       "order": 6,
@@ -355,7 +356,7 @@
         480,
         34,
         430,
-        355
+        385
       ],
       "color": "#1e3a5f"
     },

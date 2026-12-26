@@ -1,4 +1,4 @@
-"""CraftySeedControl — Deterministic or randomized seed generator (zero DaSiWa dependency)."""
+"""CraftySeedControl: Deterministic or randomized seed generator (zero DaSiWa dependency)."""
 
 from __future__ import annotations
 
@@ -40,6 +40,6 @@ class CraftySeedControl:
         return int(seed)
 
     def get_seed(self, seed: int, mode: str = "fixed"):
-        if mode == "randomize":
-            return (random.randint(1, 2**50),)
-        return (int(seed),)
+        # From the system: a pack that calls random.seed() for its own use would hand us the same "random" seed again
+        used = random.SystemRandom().randint(1, 2**50) if mode == "randomize" else int(seed)
+        return {"ui": {"crafty_seed": [used]}, "result": (used,)}  # the node shows it, so you can keep a lucky one

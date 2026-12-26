@@ -14,7 +14,7 @@ import torch
 from aiohttp import web
 from PIL import Image
 
-from .refine_kernels import _mean_field, _weave_analysis, apply_flat_field_float32
+from .refine_kernels import apply_flat_field_float32, measure_flat_field
 from .refine_nodes import FLAT_FIELD_MODES
 
 # Float RGB at native resolution. A UHD frame alone needs 95 MiB.
@@ -42,12 +42,15 @@ def capture(images, fps):
     indices = [count // 2] if n == 1 else [round(i * (count - 1) / (n - 1)) for i in range(n)]
     # A slice or a contiguous view can retain an entire video. Copy only the chosen RGB frames.
     samples = torch.empty((n, height, width, 3), dtype=torch.float32, device="cpu")
-    for i, frame in enumerate(indices):
-        samples[i].copy_(images[frame, ..., :3])
-    # Full-shot calibration uses the source device. Keep no device tensors between requests.
-    chunk = min(24, max(1, (16 * 1024**2) // (height * width)))
-    mean = _mean_field(images, chunk).cpu()
-    weave, fine = _weave_analysis(images, chunk, both=True)
+
+    def keep(first, part):
+        for i, frame in enumerate(indices):
+            if first <= frame < first + len(part):
+                samples[i].copy_(part[frame - first, ..., :3])
+
+    # Full-shot calibration may run on the graphics card. Keep no device tensors between requests.
+    mean, weave, fine = measure_flat_field(images, keep)
+    mean = mean.cpu()
     size = samples.nbytes + mean.nbytes
     ticket = secrets.token_urlsafe(24)
     timer = threading.Timer(_TTL, _discard, args=(ticket,))

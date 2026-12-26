@@ -16,6 +16,10 @@ import re
 import urllib.request
 from typing import Any
 
+from .adapters.minimax_h3 import (
+    change_tags, filter_and_remap_refs_for_prompt, name_refmods_by_number, number_references, speaks_h3,
+)
+
 UI_ONLY_TYPES = {
     "MarkdownNote",
     "Note",
@@ -29,11 +33,16 @@ UI_ONLY_TYPES = {
 CONTROL_AFTER_GEN_VALUES = {"fixed", "increment", "decrement", "randomize"}
 
 
-def fetch_object_info(comfy_url: str) -> dict[str, Any]:
-    url = comfy_url.rstrip("/") + "/object_info"
+def fetch_object_info(comfy_url: str, node: str = "") -> dict[str, Any]:
+    url = comfy_url.rstrip("/") + "/object_info" + (f"/{node}" if node else "")
     req = urllib.request.Request(url, headers={"User-Agent": "CraftyLLMShowrunner/2.0"})
     with urllib.request.urlopen(req, timeout=20) as r:
         return json.loads(r.read().decode("utf-8"))
+
+
+def read_workflow(path: Any) -> dict[str, Any]:
+    with open(path, "r", encoding="utf-8-sig") as f:
+        return json.load(f)
 
 
 def _widget_specs(node_info: dict[str, Any]) -> list[tuple[str, Any, bool]]:
@@ -109,11 +118,13 @@ def _extract_node_widgets(node: dict[str, Any], node_info: dict[str, Any]) -> di
         if idx >= len(wv):
             break
         val = wv[idx]
-        if name not in out:
-            out[name] = val
-        idx += 1
         spec = spec_map.get(name)
         t = spec[0] if isinstance(spec, (list, tuple)) and spec else None
+        # A panel is saved as one more value, "", after the settings. In a file from before a setting existed, that stands in its place
+        of_panel = val == "" and (t in ("INT", "FLOAT", "BOOLEAN") or isinstance(t, list) and "" not in t)
+        if name not in out and not of_panel:
+            out[name] = val
+        idx += 1
         cfg = spec[1] if isinstance(spec, (list, tuple)) and len(spec) > 1 and isinstance(spec[1], dict) else {}
         has_ctrl = cfg.get("control_after_generate") is True or (t == "INT" and name in ("seed", "noise_seed"))
         if has_ctrl and idx < len(wv) and isinstance(wv[idx], str) and wv[idx] in CONTROL_AFTER_GEN_VALUES:
@@ -365,24 +376,264 @@ class WorkflowCompiler:
         return {k: api_nodes[k] for k in api_nodes if k in keep}
 
 
-def _normalize_refmod_tags(prompt_text: str, refmods: list[dict[str, Any]]) -> str:
-    if not refmods:
-        return prompt_text
-    rm_name_to_slot: dict[str, int] = {}
-    slot = 0
-    for rm in refmods:
-        if rm.get("name") and rm.get("enabled", True):
-            slot += 1
-            rm_name_to_slot[str(rm["name"]).lower()] = slot
-            if rm.get("label"):
-                rm_name_to_slot[str(rm["label"]).strip().lower()] = slot
+def _refmods_by_slot(prompt: str, cast: list[dict[str, Any]], refmods: list[dict[str, Any]]) -> str:
+    """The older MiniMaxH3Director counts RefMods apart from the cast: <Picture 3-5> has to be <RefMod 1:Name> for it."""
+    cast = [c for c in cast if c.get("enabled", True) and c.get("filename")]
+    mods = [r for r in refmods if r.get("enabled", True) and r.get("name")]
+    slots = {
+        (kind, n): f"<RefMod {slot}:{rm.get('label') or rm['name']}>"
+        for slot, (rm, numbers) in enumerate(number_references(cast, mods)[len(cast):], 1) for kind, span in numbers.items() for n in span
+    }
+    return change_tags(
+        name_refmods_by_number(prompt, cast, refmods),
+        lambda kind, numbers, _label: next((slots[kind, n] for n in numbers if (kind, n) in slots), None),
+    )
 
-    def _fix_rm_tag(m: re.Match) -> str:
-        raw_name = m.group(1).strip()
-        s = rm_name_to_slot.get(raw_name.lower())
-        return f"<RefMod {s}:{raw_name}>" if s is not None else m.group(0)
 
-    return re.sub(r"<\s*refmod\s*:\s*([^>]+?)\s*>", _fix_rm_tag, prompt_text, flags=re.I)
+# ── What a workflow renders with ────────────────────────────────────────────
+
+_LORA_SLOTS = 6
+_LORA_LOADERS = {"LoraLoaderModelOnly": ("lora_name", "strength_model"), "LoraLoader": ("lora_name", "strength_model", "strength_clip")}
+_MODEL_FILE = re.compile(r"\.(safetensors|sft|gguf|ckpt|pth?|bin)$", re.IGNORECASE)
+
+
+def _active_nodes(workflow: dict[str, Any]) -> list[tuple[str, dict[str, Any], list[Any]]]:
+    """(type, values by name, all values) of the nodes that run, in a saved workflow or in an API prompt."""
+    if not isinstance(workflow.get("nodes"), list):
+        return [
+            (n["class_type"], n["inputs"], list(n["inputs"].values()))
+            for n in workflow.values() if isinstance(n, dict) and "class_type" in n and isinstance(n.get("inputs"), dict)
+        ]
+    graphs = [workflow, *((workflow.get("definitions") or {}).get("subgraphs") or [])]
+    found = []
+    for n in (n for graph in graphs for n in graph.get("nodes") or [] if n.get("mode", 0) not in (2, 4)):
+        values, named = n.get("widgets_values") or [], dict(n.get("widgets_values_named") or {})
+        values = list(values.values()) if isinstance(values, dict) else values
+        names = _LORA_LOADERS.get(n["type"], ())
+        if n["type"] == "CraftyLoraStacker":
+            names = [f"{what}_{i}" for i in range(1, _LORA_SLOTS + 1) for what in ("lora", "strength", "enabled")]
+        elif n["type"] == "CraftyTextEncoderLoader":
+            names = ["clip_name", "clip_type", "enable_platos_key"]
+        elif n["type"] in ("UNETLoader", "UnetLoaderGGUF"):
+            names = ["unet_name"]
+        elif n["type"] == "CraftyShowrunnerDirector":
+            names = ["model_adapter", "mode", "width", "height"]
+        elif n["type"] == "CraftyH3SamplerEngine":
+            names = ["steps", "sampler_name", "scheduler", "denoise", "video_shift", "audio_shift", "spark_mode", "spark_keep_percent",
+                     "spark_start_percent", "pure_clean_finish", "pure_finish_steps", "enable_hires_regen", "regen_target"]
+        found.append((n["type"], {**dict(zip(names, values)), **named}, values))
+    return found
+
+
+def workflow_parts(workflow: dict[str, Any]) -> dict[str, Any]:
+    """What the Studio has to know about a workflow: its checkpoint, its LoRAs and whether more can be added, its other model files,
+    the size of its canvas, how large its text encoder sees references, its steps, the target of its Hi-Res pass or "off", what that
+    pass is made with, and all settings of its engine."""
+    loras: list[dict[str, Any]] = []
+    files: set[str] = set()
+    canvas, platos_key, reference_size, steps, hires, refiner, model, text_encoder = (1376, 768), True, "auto", 8, "off", {}, "", ""
+    engine: dict[str, Any] = {}
+    nodes = _active_nodes(workflow)
+    for kind, named, values in nodes:
+        if kind == "CraftyShowrunnerDirector":
+            canvas = tuple(int(named[k]) if isinstance(named.get(k), (int, float)) else d for k, d in (("width", 1376), ("height", 768)))
+        elif kind == "CraftyTextEncoderLoader":
+            text_encoder = str(named.get("clip_name") or "")
+            platos_key = bool(named.get("enable_platos_key", True)) and not speaks_h3(text_encoder)
+            reference_size = str(named.get("reference_size") or "auto")
+        elif kind == "CraftyH3SamplerEngine":
+            steps = int(named["steps"]) if isinstance(named.get("steps"), (int, float)) else steps
+            hires = str(named.get("regen_target") or "Original") if named.get("enable_hires_regen") is True else "off"
+            refiner = {key: named[key] for key in HIRES_SETTINGS if key in named}
+            engine = {key: value for key, value in named.items() if isinstance(value, (str, int, float))}
+        elif kind in ("UNETLoader", "UnetLoaderGGUF"):
+            model = model or str(named.get("unet_name") or "")
+        if kind == "CraftyLoraStacker":
+            slots = [(named.get(f"lora_{i}"), named.get(f"strength_{i}", 1.0), named.get(f"enabled_{i}", True)) for i in range(1, _LORA_SLOTS + 1)]
+        elif kind in _LORA_LOADERS:
+            slots = [(named.get("lora_name"), named.get("strength_model", 1.0), True)]
+        else:
+            if kind != "CraftyH3SamplerEngine":  # its Hi-Res LoRA is one of the engine settings
+                files.update(v for v in values if isinstance(v, str) and _MODEL_FILE.search(v))
+            continue
+        loras += [
+            {"name": str(name), "strength": float(strength or 0), "enabled": bool(enabled)}
+            for name, strength, enabled in slots if name and str(name) not in ("None", "(none)")
+        ]
+    return {
+        "loras": loras, "files": sorted(files), "takes_loras": any(kind == "CraftyLoraStacker" for kind, *_ in nodes),
+        "canvas": canvas, "platos_key": platos_key, "reference_size": reference_size, "steps": steps, "hires": hires, "refiner": refiner, "model": model,
+        "text_encoder": text_encoder, "engine": engine,
+    }
+
+
+def _same_file(a: Any, b: Any) -> bool:
+    return str(a).replace("\\", "/").lower() == str(b).replace("\\", "/").lower()
+
+
+def loras_for_take(scene: dict[str, Any], take: dict[str, Any], of_workflow: list[dict[str, Any]]) -> list[dict[str, Any]] | None:
+    """The LoRAs of one take: those of the scene, or else of the workflow, with what the take changes about them
+    ({name: strength}, 0 for off). None if nobody has changed anything, so the workflow stays as it is."""
+    chosen, changes = scene.get("loras"), take.get("loras") or {}
+    if chosen is None and not changes:
+        return None
+    result = []
+    for lora in of_workflow if chosen is None else chosen:
+        strength = next((float(s) for name, s in changes.items() if _same_file(name, lora["name"])), None)
+        if strength is not None:
+            lora = {**lora, "strength": strength or lora["strength"], "enabled": strength != 0}
+        result.append(lora)
+    return result
+
+
+def _as_comfy_names_it(name: str, node: str, key: str, object_info: dict[str, Any]) -> str | None:
+    """A file under the name that ComfyUI has for it in this field of a node, or None if it does not find it."""
+    spec = ((object_info.get(node) or {}).get("input", {}).get("required", {}).get(key) or [None])[0]
+    return next((known for known in spec if _same_file(known, name)), None) if isinstance(spec, list) else name
+
+
+def _set_loras(api: dict[str, Any], loras: list[dict[str, Any]], object_info: dict[str, Any]) -> list[dict[str, Any]]:
+    """Put these LoRAs into the workflow and nothing else. Returns the ones that are on."""
+    on = [lora for lora in loras if lora.get("enabled", True) and float(lora.get("strength", 1.0)) != 0]
+    stacker = next((n["inputs"] for n in api.values() if n["class_type"] == "CraftyLoraStacker"), None)
+    if stacker is None:
+        loaders = [n for n in api.values() if n["class_type"] in _LORA_LOADERS]
+        for lora in on:
+            if not any(_same_file(n["inputs"].get("lora_name"), lora["name"]) for n in loaders):
+                raise ValueError(f"Your workflow has no Crafty LoRA Stacker, so {lora['name']} cannot be added. Add one between the model and the engine, as in workflow 01.")
+        for n in loaders:
+            strength = next((float(lora["strength"]) for lora in on if _same_file(n["inputs"].get("lora_name"), lora["name"])), 0.0)
+            n["inputs"].update({key: strength for key in _LORA_LOADERS[n["class_type"]][1:]})
+        return on
+    if len(on) > _LORA_SLOTS:
+        raise ValueError(f"A take can use {_LORA_SLOTS} LoRAs. Switch {len(on) - _LORA_SLOTS} of them off.")
+    for i in range(1, _LORA_SLOTS + 1):
+        lora = on[i - 1] if i <= len(on) else {"name": "None", "strength": 1.0}
+        name = _as_comfy_names_it(lora["name"], "CraftyLoraStacker", "lora_1", object_info)
+        if name is None:
+            raise ValueError(f"{lora['name']} is not in ComfyUI's loras folder. Choose another LoRA, or switch it off.")
+        stacker.update({f"lora_{i}": name, f"strength_{i}": float(lora["strength"]), f"enabled_{i}": True})
+    return on
+
+
+def _checkpoint(api: dict[str, Any]) -> tuple[dict[str, Any], str] | None:
+    """The node that reads the checkpoint of the engine, and the name of its input for the file."""
+    look, seen = [k for k, n in api.items() if n["class_type"] == "CraftyH3SamplerEngine"], set()
+    while look:
+        nid = look.pop(0)
+        if nid in seen or nid not in api:
+            continue
+        seen.add(nid)
+        inputs = api[nid]["inputs"]
+        if key := next((k for k in ("unet_name", "ckpt_name", "model_name") if isinstance(inputs.get(k), str)), None):
+            return api[nid], key
+        look += [v[0] for k, v in inputs.items() if k.startswith("model") and isinstance(v, list) and len(v) == 2]
+    return None
+
+
+def _set_model(api: dict[str, Any], name: str, object_info: dict[str, Any]) -> str:
+    """Render with this checkpoint, or with the one in the workflow if there is no name. Returns which one that is."""
+    found = _checkpoint(api)
+    if not name:
+        return found[0]["inputs"][found[1]] if found else ""
+    if found is None:
+        raise ValueError("No node in your workflow loads a checkpoint for the engine, so another one cannot be used here.")
+    node, key = found
+    known = _as_comfy_names_it(name, node["class_type"], key, object_info)
+    if known is None:
+        raise ValueError(f"{name} is not among the models that ComfyUI finds. Choose another one.")
+    node["inputs"][key] = known
+    return known
+
+
+def _set_text_encoder(api: dict[str, Any], name: str, object_info: dict[str, Any]) -> str:
+    """Read the prompt and the references with this text encoder, or with the one in the workflow if there is no name. Returns which
+    one that is. It gets Plato's Key when it needs it."""
+    loader = next((n["inputs"] for n in api.values() if n["class_type"] == "CraftyTextEncoderLoader"), None)
+    if not name:
+        return str(loader.get("clip_name") or "") if loader else ""
+    if loader is None:
+        raise ValueError("Your workflow has no Crafty Text Encoder, so another one cannot be used here. Workflow 01 has it.")
+    known = _as_comfy_names_it(name, "CraftyTextEncoderLoader", "clip_name", object_info)
+    if known is None:
+        raise ValueError(f"{name} is not among the text encoders that ComfyUI finds. Choose another one.")
+    if bool(loader.get("enable_platos_key", True)) == speaks_h3(known):
+        loader.update(enable_platos_key=not speaks_h3(known), enable_vision_key=not speaks_h3(known))
+    loader["clip_name"] = known
+    return known
+
+
+def _only_what_the_director_feeds(api: dict[str, Any], object_info: dict[str, Any]) -> dict[str, Any]:
+    """A canvas can hold more than the take: a second workflow beside it, a preview of something else. Leave those out."""
+    sources = {k: {v[0] for v in n["inputs"].values() if isinstance(v, list) and len(v) == 2 and isinstance(v[0], str)} for k, n in api.items()}
+
+    def upstream(start: str) -> set[str]:
+        seen, stack = set(), [start]
+        while stack:
+            if (node := stack.pop()) in sources and node not in seen:
+                seen.add(node)
+                stack.extend(sources[node])
+        return seen
+
+    director = next((k for k, n in api.items() if n["class_type"] == "CraftyShowrunnerDirector"), None)
+    ends = [upstream(k) for k, n in api.items() if (object_info.get(n["class_type"]) or {}).get("output_node")]
+    keep = set().union(*(nodes for nodes in ends if director in nodes))
+    return {k: n for k, n in api.items() if k in keep} if keep else api
+
+
+def _keep_only(api: dict[str, Any], last: str) -> None:
+    """Drop every node that `last` does not need."""
+    needed, look = set(), [last]
+    while look:
+        nid = look.pop()
+        if nid not in needed:
+            needed.add(nid)
+            look += [v[0] for v in api[nid]["inputs"].values() if isinstance(v, list) and len(v) == 2 and v[0] in api]
+    for nid in [n for n in api if n not in needed]:
+        del api[nid]
+
+
+def _draw_faces(
+    api: dict[str, Any], films: dict[str, str], people: list[dict[str, Any]], seed: int, object_info: dict[str, Any], *,
+    director: dict[str, Any], engine: dict[str, Any], save: dict[str, Any],
+) -> None:
+    """Put the face pass in the place of the engine. A finished take goes in, and the save node gets the same one with new faces."""
+    def node(kind: str, title: str, **inputs: Any) -> dict[str, Any]:
+        own = {name: spec[1]["default"] for name, spec, is_widget in _widget_specs(object_info.get(kind) or {}) if is_widget and "default" in spec[-1]}
+        return {"class_type": kind, "_meta": {"title": title}, "inputs": {**own, **{name: value for name, value in inputs.items() if value is not None}}}
+
+    for name, film in films.items():
+        if film:
+            api[f"crafty_{name}"] = node("CraftyMediaLoader", "The finished take", video_path=film.removesuffix(" [output]"))
+    api["crafty_faces"] = node(
+        "CraftyFacePass", "Faces", images=["crafty_film", 0], audio=["crafty_film", 1], fps=["crafty_film", 2],
+        before=["crafty_before", 0] if films.get("before") else None, clip=director.get("clip"),
+        model=engine.get("model"), video_vae=engine.get("video_vae") or director.get("vae"), audio_vae=engine.get("audio_vae") or director.get("audio_vae"),
+        people=json.dumps([{"label": c.get("label"), "filename": c["filename"]} for c in people], ensure_ascii=False), seed=seed, stop_if_fine=True,
+        engine_settings=json.dumps({name: value for name, value in engine.items() if not isinstance(value, list)}),
+    )
+    for name in ("audio", "continuity_ctx", "passthrough_video_path", "trim_leading_frames"):  # the sound is copied afterwards, as it is
+        save.pop(name, None)
+    save.update(images=["crafty_faces", 0], frame_rate=["crafty_film", 2])
+
+
+def bridge_prompt(text: str, frames: int) -> str:
+    """H3's own form for a clip between two pictures. A text that is written in it already stays as it is."""
+    if "integrated_multimodal_description" in text:
+        return text
+    return (
+        "How the reference pictures align with the target video \u2014 Picture 1 (from Shot 1) aligns with the 0.00-second mark of the "
+        f"target video; Picture 2 (from Shot 1) aligns with the {frames / 24:.2f}-second mark of the target video.\n\n"
+        f"integrated_multimodal_description: [Shot 1] {text.strip()}\n\n"
+        "overall_soundscape: The sounds of the place go on evenly from the first moment to the last.\n\nnon_diegetic_music: N/A"
+    )
+
+
+# What the Hi-Res pass is made with, as the engine node calls it
+HIRES_SETTINGS = {
+    "regen_target": str, "regen_refiner_lora": str, "regen_lora_strength": float, "regen_refine_start": float, "regen_clean_finish": bool,
+    "spark_mode": str,
+}
 
 
 def build_director_take_prompt(
@@ -403,10 +654,38 @@ def build_director_take_prompt(
     width_override: int | None = None,
     height_override: int | None = None,
     force_disable_context_windows: bool = True,
+    engine_overrides: dict[str, Any] | None = None,
+    smart_ref_filter: bool = True,
+    model: str = "",
+    text_encoder: str = "",
+    loras: list[dict[str, Any]] | None = None,
+    overlap_anchor: str = "in_place",
+    continuation_video: str = "",
+    draft_clip_id: str = "",
+    bridge: dict[str, str] | None = None,
+    opening: str = "",
+    stills: int = 0,
+    ending_clip_id: str = "",
+    chain_picture: str = "",
+    new_clip: bool = False,
+    faces: dict[str, str] | None = None,
 ) -> tuple[dict[str, Any], dict[str, Any]]:
-    """Compile either a Pure-Crafty v3.0 workflow OR Legacy Golden 01 workflow and inject take overrides."""
-    with open(workflow_path, "r", encoding="utf-8") as f:
-        wf = json.load(f)
+    """Compile either a Pure-Crafty v3.0 workflow OR Legacy Golden 01 workflow and inject take overrides.
+
+    A take goes on from `continuation_source_id` in the continuity vault, or else from the end of the file
+    `continuation_video`. With `draft_clip_id`, the engine takes that saved draft instead of making a new one. A `bridge`
+    {"from": video, "to": video} is the short clip that leads from the end of one take to the start of the next.
+
+    A new shot can start with a picture, `opening`. To have some to choose from, `stills` makes that many pictures of its first
+    moment instead of the video.
+
+    With `ending_clip_id` a take ends on the last frames of that clip in the vault, because the take after it goes on from them.
+    `chain_picture` is a picture or a video that starts with the first frame of a chain. A take that goes on is shown that frame.
+    A draft that is finished keeps its id in the vault, unless it is to become a `new_clip`.
+
+    `faces` {"film": video, "before": video or ""} makes no new take. It draws the small faces in this finished one again, by the
+    photos of the cast. `before` is the take that it goes on from."""
+    wf = read_workflow(workflow_path)
 
     # Support already-compiled API prompt dicts as well as UI workflow JSONs
     if "nodes" in wf and isinstance(wf["nodes"], list):
@@ -426,10 +705,12 @@ def build_director_take_prompt(
                                 w_idx += 1
         api = WorkflowCompiler(wf, object_info).compile()
     else:
-        api = copy.deepcopy(wf)
+        api = _only_what_the_director_feeds(copy.deepcopy(wf), object_info)
+    used_model, used_encoder = _set_model(api, model, object_info), _set_text_encoder(api, text_encoder, object_info)
+    used_loras = _set_loras(api, loras, object_info) if loras is not None else [lora for lora in workflow_parts(api)["loras"] if lora["enabled"]]
 
     actual_seed = int(seed) if seed is not None else random.randint(1, 2**50)
-    prefix = f"Crafty/Showrunner/{scene_id}/Take{take_index:02d}_r{retry_index}"
+    prefix = f"Crafty/Showrunner/{scene_id}/" + (f"Bridge_into_{take_index:02d}" if bridge else f"Take{take_index:02d}_{'faces' if faces else f'r{retry_index}'}")
     is_continue = bool(continuation_source_id)
     snapped_ov = int(overlap_frames) if int(overlap_frames) in (5, 22, 39, 56, 73) else 22
 
@@ -454,37 +735,54 @@ def build_director_take_prompt(
                     "filename": ci["filename"],
                     "label": ci.get("label") or ci["filename"],
                     "enabled": bool(ci.get("enabled", True)),
+                    "cap_short_edge": int(ci.get("cap_short_edge") or 0),
+                    "max_seconds": float(ci.get("max_seconds") or 0),
                 }
                 for ci in (cast_items or [])
                 if ci.get("filename")
             ]
             final_refmods = []
+            slot = 0  # counts what is switched on, like the tags do
             for rm in (refmods or []):
-                if rm.get("name") and len(final_refmods) < 8:
+                enabled = bool(rm.get("enabled", True))
+                if rm.get("name") and (slot < 8 or not enabled):
+                    slot += enabled
                     final_refmods.append({
-                        "slot": len(final_refmods) + 1,
+                        "slot": slot,
                         "name": rm["name"],
                         "label": str(rm.get("label") or rm["name"]).strip(),
                         "strength": max(0.0, min(1.0, float(rm.get("strength", 1.0)))),
-                        "enabled": bool(rm.get("enabled", True)),
+                        "enabled": enabled,
+                        "inside": rm.get("inside") or {},
                     })
-            prompt_text = _normalize_refmod_tags(prompt_text, final_refmods)
 
+        if bridge:  # everybody is in the pictures at both ends already
+            final_cast, final_refmods = [], []
+        is_continue = is_continue or bool(continuation_video)
         has_refs = any(i.get("enabled", True) for i in final_cast) or any(r.get("enabled", True) for r in final_refmods)
         # Save the user's first/last-frame intent in Studio as well as on the canvas.
-        use_anchors = use_workflow_refs and dir_inputs.get("mode") == "FL2VA"
-        mode = "FL2VA" if use_anchors else ("REF2VA" if has_refs else "T2VA")
+        use_anchors = use_workflow_refs and dir_inputs.get("mode") == "FL2VA" and not bridge
+        mode = "FL2VA" if use_anchors or bridge else ("REF2VA" if has_refs else "T2VA")
 
         new_state = {
             "cast_items": final_cast,
             "refmods": final_refmods,
+            "smart_ref_filter": bool(smart_ref_filter),
             "continuity": {
                 "session_id": scene_id,
                 "operation": "continue" if is_continue else "new",
-                "source_clip_id": continuation_source_id if is_continue else "",
+                "source_clip_id": continuation_source_id,
+                **({"source_video": continuation_video} if continuation_video else {}),
+                **({"draft_clip_id": draft_clip_id, "new_clip": new_clip} if draft_clip_id else {}),
+                **({"ending_clip_id": ending_clip_id} if ending_clip_id else {}),
                 "overlap_frames": snapped_ov,
-                "save_checkpoint": True,
+                "anchor": overlap_anchor,
+                "save_checkpoint": not bridge,
             },
+            **({"bridge": bridge} if bridge else {}),
+            **({"opening": opening} if opening and not (is_continue or bridge or stills) else {}),
+            **({"stills": int(stills)} if stills else {}),
+            **({"chain_picture": chain_picture} if chain_picture and is_continue else {}),
         }
         if use_anchors:
             for key in ("first_frame", "last_frame"):
@@ -493,7 +791,7 @@ def build_director_take_prompt(
             if not any(new_state.get(k) or dir_inputs.get(k) for k in ("first_frame", "last_frame")):
                 raise ValueError("FL2VA needs a first or last frame. Connect one in the saved workflow.")
         dir_inputs["mode"] = mode
-        dir_inputs["prompt"] = prompt_text
+        dir_inputs["prompt"] = f"The target video is a single still frame: the first moment of [Shot 1].\n\n{prompt_text}" if stills else prompt_text
         dir_inputs["duration"] = float(duration)
         if width_override:
             dir_inputs["width"] = max(32, int(round(int(width_override) / 32.0)) * 32)
@@ -521,6 +819,68 @@ def build_director_take_prompt(
             api[main_combine]["inputs"]["save_first_frame"] = True
             api[main_combine]["inputs"]["save_last_frame"] = True
 
+        # Apply optional live Canvas Engine / Studio overrides onto CraftyH3SamplerEngine (Hi-Res Regen, steps, etc.)
+        eng_id = next((k for k, v in api.items() if v["class_type"] == "CraftyH3SamplerEngine"), None)
+        eng_in = api[eng_id]["inputs"] if eng_id else {}
+        if eng_id and isinstance(engine_overrides, dict) and engine_overrides:
+            allowed_eng_keys = {
+                "enable_hires_regen": bool,
+                "regen_target": str,
+                "regen_clean_finish": bool,
+                "regen_refiner_lora": str,
+                "regen_lora_strength": float,
+                "regen_refine_start": float,
+                "regen_refine_strength": float,
+                "steps": int,
+                "sampler_name": str,
+                "scheduler": str,
+                "denoise": float,
+                "video_shift": float,
+                "audio_shift": float,
+                "spark_mode": str,
+                "spark_keep_percent": float,
+                "spark_start_percent": float,
+                "pure_clean_finish": bool,
+                "pure_finish_steps": int,
+                "attention_backend": str,
+                "headgroup_tuning": str,
+                "head_groups": int,
+                "block_input": str,
+                "chunk_feed_forward": bool,
+                "chunk_tokens": int,
+                "final_layer": str,
+                "context_windows": str,
+                "context_length": int,
+                "context_overlap": int,
+                "evict_te_from_ram": bool,
+                "regen_pieces": str,
+                "small_first_steps": int,
+            }
+            for ek, caster in allowed_eng_keys.items():
+                if ek in engine_overrides and engine_overrides[ek] is not None and engine_overrides[ek] != "":
+                    try:
+                        eng_in[ek] = caster(engine_overrides[ek])
+                    except Exception:
+                        pass
+        if stills:
+            if not eng_id:
+                raise RuntimeError("Stills need the Crafty H3 Sampler Engine in the workflow. Workflow 01 has it.")
+            main_combine = "crafty_stills"
+            api[main_combine] = {
+                "class_type": "SaveImage", "_meta": {"title": "Save the stills"},
+                "inputs": {"images": [eng_id, 0], "filename_prefix": f"Crafty/Showrunner/{scene_id}/Stills/Take{take_index:02d}"},
+            }
+            _keep_only(api, main_combine)
+        if faces:
+            if not (eng_id and main_combine):
+                raise RuntimeError("Fixing faces needs the Crafty H3 Sampler Engine and Crafty Video Combine in the workflow. Workflow 01 has both.")
+            people = [c for c in filter_and_remap_refs_for_prompt(prompt_text, final_cast, final_refmods)[1] if c.get("type", "image") == "image"]
+            if not people:
+                raise ValueError("The cast of this take has no photos, so there is nobody to look for.")
+            _draw_faces(api, faces, people, actual_seed, object_info, director=dir_inputs, engine=eng_in, save=api[main_combine]["inputs"])
+            _keep_only(api, main_combine)
+        applied_regen = None if not eng_id else str(eng_in.get("regen_target") or "Original") if eng_in.get("enable_hires_regen") else "Off"
+
         vault_id = next(
             (k for k, v in api.items() if v["class_type"] in ("CraftyContinuityVault", "CraftyH3SamplerEngine")),
             None,
@@ -538,11 +898,26 @@ def build_director_take_prompt(
             "duration": float(duration),
             "is_continue": is_continue,
             "source_id": continuation_source_id,
+            "hires_regen": applied_regen,
+            "loras": [{"name": lora["name"], "strength": lora["strength"]} for lora in used_loras],
+            "model": used_model,
+            "text_encoder": used_encoder,
+            "engine": {
+                key: eng_in[key]
+                for key in ("steps", "sampler_name", "scheduler", "video_shift", "spark_mode", *(HIRES_SETTINGS if applied_regen not in (None, "Off") else ()))
+                if key in eng_in
+            },
         }
         return api, meta
 
     # ── PATH B: Legacy Golden 01 (MiniMaxH3Director) ────────────────────────
     dir_id = next((k for k, v in api.items() if v["class_type"] == "MiniMaxH3Director"), None)
+    if bridge or opening or stills or ending_clip_id or chain_picture or faces:
+        what = (
+            "Bridges need" if bridge else "Fixing faces needs" if faces else "Keeping an ending needs" if ending_clip_id
+            else "Showing the first frame of the chain needs" if chain_picture else "Opening pictures need"
+        )
+        raise RuntimeError(f"{what} the Crafty Showrunner Director in the workflow. Workflow 01 has it.")
     if dir_id is None:
         raise RuntimeError(
             "Could not locate CraftyShowrunnerDirector (Pure-Crafty v3.0) or MiniMaxH3Director (Legacy) in workflow."
@@ -582,16 +957,16 @@ def build_director_take_prompt(
                 })
         rmods = []
         for rm in (refmods or []):
-            if rm.get("name") and len(rmods) < 8:
+            if rm.get("name") and rm.get("enabled", True) and len(rmods) < 8:
                 slot = len(rmods) + 1
                 rmods.append({
                     "slot": slot,
                     "name": rm["name"],
                     "description": str(rm.get("notes") or rm.get("label") or "").strip(),
                     "strength": max(0.0, min(1.0, float(rm.get("strength", 1.0)))),
-                    "enabled": bool(rm.get("enabled", True)),
+                    "enabled": True,
                 })
-        prompt_text = _normalize_refmod_tags(prompt_text, refmods or [])
+        prompt_text = _refmods_by_slot(prompt_text, cast_items or [], refmods or [])
 
     has_refs = any(i.get("enabled", True) for i in items) or any(r.get("enabled", True) for r in rmods)
     mode = "REF2VA" if has_refs else "T2VA"

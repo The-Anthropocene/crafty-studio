@@ -1,10 +1,10 @@
-"""Crafty LLM Showrunner — Pure-Crafty, model-agnostic ComfyUI native custom node pack.
+"""Crafty LLM Showrunner: Pure-Crafty, model-agnostic ComfyUI native custom node pack.
 
 Zero DaSiWa dependency. Provides:
   - CraftyShowrunnerDirector (pluggable MiniMax H3 native & Generic I2V adapters)
-  - CraftyContinuityVault (file-backed AV latent checkpoint & overlap trimmer)
+  - CraftyContinuityVault (file-backed AV latent checkpoints)
   - CraftyHiResRegen (optional latent Hi-Res / detail-polish second pass)
-  - CraftyLoraStacker (lightweight 4-slot native LoRA stacker)
+  - CraftyLoraStacker (lightweight 6-slot native LoRA stacker)
   - CraftyTextEncoderLoader (unified text encoder + Plato's Key vision patch)
   - CraftyVideoCombine (zero-RAM 10-bit NVENC streaming encoder + AAC audio + frame PNGs)
   - CraftySeedControl (deterministic / randomized seed generator)

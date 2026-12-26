@@ -23,7 +23,7 @@
       "title": "Start Here · P-H3 Image Guide",
       "properties": {},
       "widgets_values": [
-        "# Crafty P-H3 Image — Pure Crafty v3.1\n\nUltra-fast 8-step distilled **MiniMax P-Image (`p-image-oss`)** workflow for Text-to-Image, Multi-Reference Editing (up to 4 refs), and generating crisp **opening stills** for **`01 - Crafty H3 Video`** (`FL2VA` / `REF2VA`) or **Crafty MLX** takes!\n\n### Key Rules (Why It Looks So Crisp)\n- **Sigma Shift MUST stay `1.0 / 1.0`:** P-Image uses its own distilled 8-step `ManualSigmas` curve (`er_sde` sampler) — do NOT raise shift to `12.0` like video H3!\n- **T2I Mode (default):** All 4 `Ref` loaders start bypassed (`Ctrl+B` OFF). Edit the prompt & dimensions (`1376×768` for 16:9 opening stills, `1024×1024` for square, `1024×1536` for portraits) and click **Queue**.\n- **Multi-Edit Mode:** Select any `Ref 1..4` node and press **`Ctrl+B`** to un-bypass it, load your image, and reference it as `<Picture 1>`, `<Picture 2>`, etc. in the prompt!\n- **Lean Footprint:** Zero `easy-use`, zero `DaSiWa`, no duplicate 9B prompt-rewriter text encoder hogging RAM.\n"
+        "# Crafty P-H3 Image · Pure Crafty v3.1\n\nUltra-fast 8-step distilled **MiniMax P-Image (`p-image-oss`)** workflow for Text-to-Image, Multi-Reference Editing (up to 4 refs), and generating crisp **opening stills** for **`01 - Crafty H3 Video`** (`FL2VA` / `REF2VA`) or **Crafty MLX** takes!\n\n### Key Rules (Why It Looks So Crisp)\n- **Sigma Shift MUST stay `1.0 / 1.0`:** P-Image uses its own distilled 8-step `ManualSigmas` curve (`er_sde` sampler). Do NOT raise shift to `12.0` like video H3!\n- **T2I Mode (default):** All 4 `Ref` loaders start bypassed (`Ctrl+B` OFF). Edit the prompt & dimensions and click **Queue**.\n- **Size:** stay near 8 megapixels: `3872×2176` for 16:9, `2176×3872` for 9:16, `2912×2912` for square, `2368×3552` for a 2:3 portrait. The model is made for that, and at 1 megapixel [its faces come out smooth and waxy](https://huggingface.co/PrunaAI/P-Image-OSS). An opening still is scaled down to your video, but stretched if its shape is another one, so give it the shape of the video.\n- **Multi-Edit Mode:** Select any `Ref 1..4` node and press **`Ctrl+B`** to un-bypass it, load your image, and reference it as `<Picture 1>`, `<Picture 2>`, etc. in the prompt!\n- **Lean Footprint:** Zero `easy-use`, zero `DaSiWa`, no duplicate 9B prompt-rewriter text encoder hogging RAM.\n"
       ],
       "color": "#1e293b",
       "bgcolor": "#0f172a"
@@ -33,11 +33,11 @@
       "type": "MarkdownNote",
       "pos": [
         40,
-        525
+        531
       ],
       "size": [
         410,
-        320
+        314
       ],
       "flags": {},
       "order": 1,
@@ -47,7 +47,7 @@
       "title": "Model Links & Storage Folders",
       "properties": {},
       "widgets_values": [
-        "## Model Links & Required Packs\n\n### P-Image Models (1-Click Auto-Download Supported)\n- **Diffusion Model:** [p-image-oss_int8_convrot.safetensors](https://huggingface.co/Comfy-Org/MiniMax-H3/resolve/main/diffusion_models/p-image-oss_int8_convrot.safetensors) -> `ComfyUI/models/diffusion_models/`\n- **Text Encoder:** [p-image-oss_text_encoder_int8_convrot.safetensors](https://huggingface.co/Comfy-Org/MiniMax-H3/resolve/main/text_encoders/p-image-oss_text_encoder_int8_convrot.safetensors) -> `ComfyUI/models/text_encoders/`\n- **Image VAE:** [p-image-oss_vae_int8_convrot.safetensors](https://huggingface.co/Comfy-Org/MiniMax-H3/resolve/main/vae/p-image-oss_vae_int8_convrot.safetensors) -> `ComfyUI/models/vae/`\n\n### Required Custom Nodes\n- `crafty-studio` *(LoRA Stacker + Seed Control)*\n- `ComfyUI-H3-HeadGroupQKV` *(auto VRAM chunking)*\n- `PH3ImageConditioning` *(P-H3 Image conditioning node)*\n"
+        "## Model Links & Required Packs\n\n### P-Image Models (1-Click Auto-Download Supported)\n- **Diffusion Model:** [p-image-oss_int8_convrot.safetensors](https://huggingface.co/PrunaAI/P-Image-OSS-Comfy/resolve/main/diffusion_models/p-image-oss_int8_convrot.safetensors) -> `ComfyUI/models/diffusion_models/`\n- **Text Encoder:** [p-image-oss_text_encoder_int8_convrot.safetensors](https://huggingface.co/PrunaAI/P-Image-OSS-Comfy/resolve/main/text_encoders/p-image-oss_text_encoder_int8_convrot.safetensors) -> `ComfyUI/models/text_encoders/`\n- **Image VAE:** [p-image-oss_vae_int8_convrot.safetensors](https://huggingface.co/PrunaAI/P-Image-OSS-Comfy/resolve/main/vae/p-image-oss_vae_int8_convrot.safetensors) -> `ComfyUI/models/vae/`\n- **Smaller files:** the three above are about 30 GB. With 16 GB of VRAM and 32 GB of RAM take the `w4a8` diffusion model and text encoder [from the same place](https://huggingface.co/PrunaAI/P-Image-OSS-Comfy): about 20 GB in all. They keep the quality, but change more of the details.\n\n### Required Custom Nodes\n- `crafty-studio` *(LoRA Stacker + Seed Control)*\n- `ComfyUI-H3-HeadGroupQKV` *(auto VRAM chunking)*\n\nThe node *p-h3-image Conditioning* comes with ComfyUI, from version 0.44 on.\n"
       ],
       "color": "#14532d",
       "bgcolor": "#052e16"
@@ -82,7 +82,7 @@
         "models": [
           {
             "name": "p-image-oss_int8_convrot.safetensors",
-            "url": "https://huggingface.co/Comfy-Org/MiniMax-H3/resolve/main/diffusion_models/p-image-oss_int8_convrot.safetensors",
+            "url": "https://huggingface.co/PrunaAI/P-Image-OSS-Comfy/resolve/main/diffusion_models/p-image-oss_int8_convrot.safetensors",
             "directory": "diffusion_models"
           }
         ]
@@ -99,11 +99,11 @@
       "type": "CraftyLoraStacker",
       "pos": [
         485,
-        195
+        214
       ],
       "size": [
         415,
-        250
+        315
       ],
       "flags": {},
       "order": 3,
@@ -186,11 +186,11 @@
       "type": "MiniMaxH3HeadGroupQKV",
       "pos": [
         485,
-        475
+        577
       ],
       "size": [
         415,
-        195
+        232
       ],
       "flags": {},
       "order": 4,
@@ -232,7 +232,7 @@
       "type": "MiniMaxH3SigmaShift",
       "pos": [
         485,
-        700
+        933
       ],
       "size": [
         415,
@@ -273,7 +273,7 @@
       "type": "CLIPLoader",
       "pos": [
         485,
-        815
+        1071
       ],
       "size": [
         415,
@@ -298,7 +298,7 @@
         "models": [
           {
             "name": "p-image-oss_text_encoder_int8_convrot.safetensors",
-            "url": "https://huggingface.co/Comfy-Org/MiniMax-H3/resolve/main/text_encoders/p-image-oss_text_encoder_int8_convrot.safetensors",
+            "url": "https://huggingface.co/PrunaAI/P-Image-OSS-Comfy/resolve/main/text_encoders/p-image-oss_text_encoder_int8_convrot.safetensors",
             "directory": "text_encoders"
           }
         ]
@@ -316,7 +316,7 @@
       "type": "VAELoader",
       "pos": [
         485,
-        955
+        1233
       ],
       "size": [
         415,
@@ -342,7 +342,7 @@
         "models": [
           {
             "name": "p-image-oss_vae_int8_convrot.safetensors",
-            "url": "https://huggingface.co/Comfy-Org/MiniMax-H3/resolve/main/vae/p-image-oss_vae_int8_convrot.safetensors",
+            "url": "https://huggingface.co/PrunaAI/P-Image-OSS-Comfy/resolve/main/vae/p-image-oss_vae_int8_convrot.safetensors",
             "directory": "vae"
           }
         ]
@@ -358,11 +358,11 @@
       "type": "CraftySeedControl",
       "pos": [
         485,
-        1050
+        1367
       ],
       "size": [
         415,
-        76
+        85
       ],
       "flags": {},
       "order": 8,
@@ -400,7 +400,7 @@
         80
       ],
       "size": [
-        440,
+        520,
         320
       ],
       "flags": {},
@@ -454,14 +454,14 @@
           ]
         }
       ],
-      "title": "P-H3 Prompt & Canvas (1376×768 Opening Still)",
+      "title": "P-H3 Prompt & Canvas (3872×2176 Opening Still)",
       "properties": {
         "Node name for S&R": "PH3ImageConditioning"
       },
       "widgets_values": [
         "Editorial 35mm cinematic portrait of a traveler standing on a windswept coastal cliffside at golden hour, warm directional sunlight, crisp natural skin and wool coat texture, shallow depth of field.",
-        1376,
-        768
+        3872,
+        2176
       ],
       "color": "#1e3a5f",
       "bgcolor": "#0f172a"
@@ -471,10 +471,10 @@
       "type": "LoadImage",
       "pos": [
         935,
-        435
+        448
       ],
       "size": [
-        210,
+        250,
         290
       ],
       "flags": {},
@@ -510,11 +510,11 @@
       "id": 12,
       "type": "LoadImage",
       "pos": [
-        1165,
-        435
+        1205,
+        448
       ],
       "size": [
-        210,
+        250,
         290
       ],
       "flags": {},
@@ -551,10 +551,10 @@
       "type": "LoadImage",
       "pos": [
         935,
-        755
+        818
       ],
       "size": [
-        210,
+        250,
         290
       ],
       "flags": {},
@@ -590,11 +590,11 @@
       "id": 14,
       "type": "LoadImage",
       "pos": [
-        1165,
-        755
+        1205,
+        818
       ],
       "size": [
-        210,
+        250,
         290
       ],
       "flags": {},
@@ -630,11 +630,11 @@
       "id": 15,
       "type": "BasicGuider",
       "pos": [
-        1410,
+        1490,
         80
       ],
       "size": [
-        220,
+        230,
         56
       ],
       "flags": {},
@@ -670,12 +670,12 @@
       "id": 16,
       "type": "RandomNoise",
       "pos": [
-        1410,
-        165
+        1490,
+        190
       ],
       "size": [
-        220,
-        62
+        230,
+        82
       ],
       "flags": {},
       "order": 15,
@@ -712,11 +712,11 @@
       "id": 17,
       "type": "KSamplerSelect",
       "pos": [
-        1650,
+        1740,
         80
       ],
       "size": [
-        210,
+        230,
         58
       ],
       "flags": {},
@@ -744,11 +744,11 @@
       "id": 18,
       "type": "ManualSigmas",
       "pos": [
-        1650,
-        165
+        1740,
+        190
       ],
       "size": [
-        210,
+        230,
         62
       ],
       "flags": {},
@@ -776,11 +776,11 @@
       "id": 19,
       "type": "SamplerCustomAdvanced",
       "pos": [
-        1410,
-        260
+        1490,
+        320
       ],
       "size": [
-        450,
+        480,
         120
       ],
       "flags": {},
@@ -838,11 +838,11 @@
       "id": 20,
       "type": "VAEDecode",
       "pos": [
-        1410,
-        410
+        1490,
+        488
       ],
       "size": [
-        450,
+        480,
         56
       ],
       "flags": {},
@@ -878,11 +878,11 @@
       "id": 21,
       "type": "SaveImage",
       "pos": [
-        1410,
-        495
+        1490,
+        592
       ],
       "size": [
-        450,
+        480,
         440
       ],
       "flags": {},
@@ -1088,7 +1088,7 @@
         470,
         34,
         445,
-        1110
+        1437
       ],
       "color": "#312e81"
     },
@@ -1098,8 +1098,8 @@
       "bounding": [
         920,
         34,
-        470,
-        1030
+        550,
+        1125
       ],
       "color": "#1e3a5f"
     },
@@ -1107,10 +1107,10 @@
       "id": 4,
       "title": "4 · 8-Step Sampler & Save PNG",
       "bounding": [
-        1395,
+        1475,
         34,
-        480,
-        920
+        510,
+        1017
       ],
       "color": "#14532d"
     }

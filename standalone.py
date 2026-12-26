@@ -7,8 +7,11 @@ Serves the exact same /crafty_showrunner/* REST API routes and web/ UI outside o
 from __future__ import annotations
 
 import os
+import socket
 import sys
+from ipaddress import ip_address
 from pathlib import Path
+from urllib.parse import urlsplit
 
 from aiohttp import web
 
@@ -17,7 +20,7 @@ _HERE = Path(__file__).resolve().parent
 if str(_HERE.parent) not in sys.path:
     sys.path.insert(0, str(_HERE.parent))
 
-# Support both package name `crafty_llm_showrunner` and hyphenated folder `crafty-llm-showrunner`
+# Support both package name `crafty_studio` and hyphenated folder `crafty-studio`
 import importlib.util
 
 
@@ -27,7 +30,7 @@ def _load_server_routes():
         return server_routes
     except ImportError:
         pass
-    pkg_name = "crafty_llm_showrunner"
+    pkg_name = "crafty_studio"
     if pkg_name not in sys.modules:
         spec = importlib.util.spec_from_file_location(
             pkg_name,
@@ -41,9 +44,35 @@ def _load_server_routes():
     return importlib.import_module(f"{pkg_name}.server_routes")
 
 
+def _is_this_machine(host: str) -> bool:
+    """localhost, an IP address or this PC's own name. Any other domain name here means DNS rebinding."""
+    name = (urlsplit(f"//{host}").hostname or "").lower()
+    try:
+        ip_address(name)
+        return True
+    except ValueError:
+        me = socket.gethostname().lower()
+        return name in ("localhost", me, f"{me}.local")
+
+
+@web.middleware
+async def same_origin_only(request: web.Request, handler) -> web.StreamResponse:
+    """Stop other websites from driving this server through your browser.
+
+    ComfyUI has the same guard for its own routes. It matters here because the settings include the path
+    of the llama-server program that gets launched.
+    """
+    origin = request.headers.get("Origin")
+    foreign_origin = origin is not None and urlsplit(origin).netloc.lower() != request.host.lower()
+    cross_site = request.headers.get("Sec-Fetch-Site") == "cross-site" and request.headers.get("Sec-Fetch-Mode") != "navigate"
+    if foreign_origin or cross_site or not _is_this_machine(request.host):
+        return web.json_response({"error": "Requests from other websites are not allowed."}, status=403)
+    return await handler(request)
+
+
 def create_standalone_app() -> web.Application:
     sr = _load_server_routes()
-    app = web.Application(client_max_size=512 * 1024 * 1024)
+    app = web.Application(client_max_size=512 * 1024 * 1024, middlewares=[same_origin_only])
     sr.register_routes(app)
 
     web_dir = _HERE / "web"

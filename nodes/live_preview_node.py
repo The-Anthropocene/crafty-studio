@@ -1,4 +1,4 @@
-"""CraftyLivePreview — Self-contained live step preview node (TAEH3 / TAESD / Latent2RGB).
+"""CraftyLivePreview: Self-contained live step preview node (TAEH3 / TAESD / Latent2RGB).
 
 Removes any dependency on third-party preview packs while adding:
   - Fast TAEH3 (taeh3.safetensors) multi-frame video decoding via ComfyUI's native VAE loader
@@ -18,6 +18,7 @@ import tempfile
 import threading
 import time
 from collections import OrderedDict
+from collections.abc import Iterator
 from concurrent.futures import ThreadPoolExecutor
 from typing import Any
 
@@ -94,20 +95,20 @@ class _FlatTAEDecoder:
         self.net.load_state_dict(work_sd)
         self.net = self.net.eval().to(device=self.device, dtype=self.dtype)
 
-    def decode(self, x: torch.Tensor) -> torch.Tensor:
-        """Decode (B, C, T, H, W) or (B, C, H, W) into [T, H_out, W_out, 3] float32 in [0..1]."""
-        with torch.inference_mode():
-            if x.ndim == 5:
-                frames = []
-                b0 = x[0]
-                for t in range(int(b0.shape[1])):
-                    inp = b0[:, t].unsqueeze(0).to(device=self.device, dtype=self.dtype)
-                    out = self.net(inp)[0].clamp(0.0, 1.0).movedim(0, -1).float().cpu()
-                    frames.append(out)
-                return torch.stack(frames, dim=0)
-            inp = x[:1].to(device=self.device, dtype=self.dtype)
-            out = self.net(inp)[0].clamp(0.0, 1.0).movedim(0, -1).float().cpu()
-            return out.unsqueeze(0)
+    def pictures(self, x: torch.Tensor) -> Iterator[np.ndarray]:
+        """Decode (B, C, T, H, W) or (B, C, H, W) into one uint8 [H_out, W_out, 3] picture after the other.
+
+        A whole clip at full size and as float32 is 13 MB per picture. Three copies of that for a 10 s take
+        filled 2.6 GB of RAM on every step, while the diffusion model needs that RAM itself."""
+        for latent in (x[0].movedim(1, 0) if x.ndim == 5 else x[:1]):
+            with torch.inference_mode():
+                out = self.net(latent.unsqueeze(0).to(device=self.device, dtype=self.dtype))[0].movedim(0, -1)
+                picture = _to_uint8(out)
+            yield picture
+
+
+def _to_uint8(picture: torch.Tensor) -> np.ndarray:
+    return (picture[..., :3].float().clamp(0.0, 1.0) * 255.0).round().to(torch.uint8).cpu().numpy()
 
 
 def _load_tiny_vae_cached(name: str) -> Any | None:
@@ -169,6 +170,9 @@ def _decode_video_frames(
     """Decode a 4D (B,C,H,W) or 5D (B,C,T,H,W) video x0 latent into RGB PIL frames."""
     x = vid_x0[:1].detach()
     frames_pil: list[Image.Image] = []
+    shrink = 16 * max(x.shape[-2:]) // max_res if max_res > 0 and tiny_vae is not None else 1
+    if shrink > 1:  # a 2K picture would be decoded in full, only to be shown at 1024 px
+        x = torch.nn.functional.avg_pool3d(x.float(), (1, shrink, shrink), ceil_mode=True).to(x) if x.ndim == 5 else torch.nn.functional.avg_pool2d(x.float(), shrink, ceil_mode=True).to(x)
 
     if x.ndim == 5:
         t_lat = int(x.shape[2])
@@ -183,21 +187,19 @@ def _decode_video_frames(
 
     if tiny_vae is not None:
         try:
-            with torch.inference_mode():
-                dec = tiny_vae.decode(x)
-            if dec.ndim == 5:
-                dec = dec[0]
-            if dec.ndim == 4:
-                # ComfyUI VAE.decode returns [T, H, W, C] in [0..1]
-                arr = (dec[..., :3].float().clamp(0.0, 1.0).cpu().numpy() * 255.0).round().astype(np.uint8)
-                n = arr.shape[0]
-                if max_frames > 0 and n > max_frames:
-                    pick = np.linspace(0, n - 1, max_frames).round().astype(int)
-                    arr = arr[pick]
-                for i in range(arr.shape[0]):
-                    frames_pil.append(_resize_pil_max(Image.fromarray(arr[i], mode="RGB"), max_res))
-                if frames_pil:
-                    return frames_pil
+            if isinstance(tiny_vae, _FlatTAEDecoder):
+                pictures = tiny_vae.pictures(x)
+            else:
+                with torch.inference_mode():
+                    dec = tiny_vae.decode(x)  # ComfyUI VAE.decode returns [T, H, W, C] in [0..1]
+                if dec.ndim == 5:
+                    dec = dec[0]
+                n = dec.shape[0]
+                pick = np.linspace(0, n - 1, max_frames).round().astype(int) if 0 < max_frames < n else range(n)
+                pictures = (_to_uint8(dec[i]) for i in pick)
+            decoded = [_resize_pil_max(Image.fromarray(p, mode="RGB"), max_res) for p in pictures]
+            if decoded:
+                return decoded
         except Exception as exc:
             log.debug(f"[CraftyLivePreview] Tiny VAE decode fallback: {exc}")
 
@@ -256,18 +258,16 @@ def _encode_preview_media(
             rate = Fraction(max(1.0, float(fps))).limit_denominator(1000)
             container = av.open(tmp_path, mode="w", format="mp4")
             try:
-                vstream = container.add_stream("libx264", rate=rate)
-                vstream.width = ew
-                vstream.height = eh
-                vstream.pix_fmt = "yuv420p"
                 crf = max(18, min(36, int(round(38 - (jpeg_quality / 100.0) * 18))))
-                vstream.options = {"preset": "ultrafast", "tune": "zerolatency", "crf": str(crf)}
+                vstream = container.add_stream("libx264", rate=rate, options={"preset": "ultrafast", "tune": "zerolatency", "crf": str(crf)})
+                ctx = vstream.codec_context  # PyAV is about to drop these names from the stream itself
+                ctx.width, ctx.height, ctx.pix_fmt = ew, eh, "yuv420p"
 
                 astream = None
                 if audio_waveform is not None and audio_waveform.size > 0:
                     try:
-                        astream = container.add_stream("aac", rate=int(audio_sr))
-                        astream.layout = "stereo" if (audio_waveform.ndim == 2 and audio_waveform.shape[0] >= 2) else "mono"
+                        layout = "stereo" if (audio_waveform.ndim == 2 and audio_waveform.shape[0] >= 2) else "mono"
+                        astream = container.add_stream("aac", rate=int(audio_sr), layout=layout)
                     except Exception:
                         astream = None
 
@@ -362,6 +362,22 @@ def _suppressed_preview_image(self, preview_format, x0):
     return None
 
 
+def _find_dit_blocks(model_patcher: Any) -> list[Any]:
+    """Locate the sequential DiT transformer blocks (e.g. MiniMax H3's 50 blocks) for live within-step progress."""
+    try:
+        base = getattr(model_patcher, "model", None)
+        dm = getattr(base, "diffusion_model", None) or base
+        if dm is None:
+            return []
+        for attr in ("blocks", "transformer_blocks", "double_blocks", "layers"):
+            blks = getattr(dm, attr, None)
+            if blks is not None and hasattr(blks, "__len__") and len(blks) >= 4:
+                return list(blks)
+    except Exception:
+        pass
+    return []
+
+
 class _CraftyPreviewWrapper:
     def __init__(
         self,
@@ -376,6 +392,7 @@ class _CraftyPreviewWrapper:
         pass_label: str = "",
         step_offset: int = 0,
         total_override: int | None = None,
+        forwards: int = 1,
     ):
         self.node_id = str(node_id)
         self.max_resolution = int(max_resolution)
@@ -388,8 +405,9 @@ class _CraftyPreviewWrapper:
         self.pass_label = str(pass_label or "")
         self.step_offset = int(step_offset or 0)
         self.total_override = int(total_override) if total_override is not None else None
+        self.forwards = max(1, int(forwards))  # how often the model runs per step: once per tile in the Hi-Res pass
 
-    def clone_for_pass(self, pass_label: str = "", step_offset: int = 0, total_override: int | None = None) -> "_CraftyPreviewWrapper":
+    def clone_for_pass(self, pass_label: str = "", step_offset: int = 0, total_override: int | None = None, forwards: int = 1) -> "_CraftyPreviewWrapper":
         return _CraftyPreviewWrapper(
             node_id=self.node_id,
             max_resolution=self.max_resolution,
@@ -402,6 +420,7 @@ class _CraftyPreviewWrapper:
             pass_label=pass_label,
             step_offset=step_offset,
             total_override=total_override,
+            forwards=forwards,
         )
 
     def __call__(self, executor, noise, latent_image, sampler, sigmas, denoise_mask=None, callback=None, disable_pbar=False, seed=None, latent_shapes=None):
@@ -410,20 +429,28 @@ class _CraftyPreviewWrapper:
 
         tiny_vae = _load_tiny_vae_cached(self.tiny_vae_name)
         latent_format = None
+        dit_blocks: list[Any] = []
         try:
             guider_or_m = getattr(executor, "class_obj", None)
             inner_m = getattr(guider_or_m, "model", None) or getattr(guider_or_m, "model_patcher", None)
             if inner_m is not None:
                 latent_format = getattr(getattr(inner_m, "model", inner_m), "latent_format", None)
+                dit_blocks = _find_dit_blocks(inner_m)
+            del guider_or_m, inner_m
         except Exception:
             pass
 
         sigmas_list = [float(s) for s in sigmas.detach().cpu().tolist()] if isinstance(sigmas, torch.Tensor) else None
+        inferred_total = self.total_override if self.total_override is not None else max(1, (len(sigmas_list) - 1) if sigmas_list else 1)
         state: dict[str, Any] = {
             "prev_x0": None,
             "last_time": time.perf_counter(),
             "step_times": [],
             "lock": threading.Lock(),
+            "active_step": 1 + self.step_offset,
+            "block_step_start": time.perf_counter(),
+            "last_block_emit": 0.0,
+            "forward": -1,
         }
         pool = ThreadPoolExecutor(max_workers=1)
         node_id = self.node_id
@@ -432,6 +459,52 @@ class _CraftyPreviewWrapper:
         max_f = self.preview_frames
         fps_cfg = self.preview_fps
         aud_vae = self.audio_vae
+
+        # Attach lightweight within-step block progress hooks (e.g. 50 MiniMax H3 blocks -> 2% granularity)
+        block_handles: list[Any] = []
+        n_forward = len(dit_blocks)
+        n_blocks = n_forward * self.forwards
+        if n_forward >= 4:
+            pass_lbl_hook = self.pass_label
+
+            def _make_block_hook(b_idx: int):
+                def _hook(_mod, _inp, _out):
+                    now_b = time.perf_counter()
+                    if b_idx == 0:
+                        state["forward"] = (state["forward"] + 1) % self.forwards
+                        if state["forward"] == 0:
+                            state["block_step_start"] = now_b
+                    done_b = max(0, state["forward"]) * n_forward + b_idx + 1
+                    is_edge = (done_b == 1 or done_b == n_blocks)
+                    if not is_edge and (now_b - state["last_block_emit"]) < 0.30:
+                        return
+                    state["last_block_emit"] = now_b
+                    elapsed_s = max(0.0, now_b - state["block_step_start"])
+                    eta_s = (elapsed_s / float(done_b)) * float(n_blocks - done_b) if done_b >= 2 else None
+                    try:
+                        PromptServer.instance.send_sync(
+                            "crafty_step_progress",
+                            {
+                                "node_id": node_id,
+                                "pass_label": pass_lbl_hook,
+                                "step": state["active_step"],
+                                "total": inferred_total,
+                                "block": done_b,
+                                "total_blocks": n_blocks,
+                                "pct": round(100.0 * done_b / float(n_blocks)),
+                                "elapsed_s": round(elapsed_s, 1),
+                                "eta_s": round(eta_s, 1) if eta_s is not None else None,
+                            },
+                        )
+                    except Exception:
+                        pass
+                return _hook
+
+            for _bi, _blk in enumerate(dit_blocks):
+                try:
+                    block_handles.append(_blk.register_forward_hook(_make_block_hook(_bi)))
+                except Exception:
+                    pass
 
         def new_callback(step, x0, x, total_steps):
             now = time.perf_counter()
@@ -511,12 +584,17 @@ class _CraftyPreviewWrapper:
                         aud_np = None
 
                 sent_step = int(step) + 1 + self.step_offset
+                state["active_step"] = sent_step + 1
+                state["block_step_start"] = time.perf_counter()
+                state["forward"] = -1
                 tot = self.total_override if self.total_override is not None else int(total_steps)
                 pass_lbl = self.pass_label
 
                 def _encode_and_push():
                     try:
-                        eff_fps = float(fps_cfg)
+                        # Often one picture stands for one latent frame, and that is 3.4 frames of the film
+                        film_frames = 3.4 * vid_x0.shape[2] if vid_x0.ndim == 5 else 1
+                        eff_fps = float(fps_cfg) * min(1.0, len(frames) / film_frames)
                         if aud_np is not None and len(frames) > 1:
                             a_len = aud_np.shape[-1] if aud_np.ndim >= 1 else 0
                             dur_s = a_len / float(max(1, aud_sr))
@@ -574,7 +652,14 @@ class _CraftyPreviewWrapper:
             state["last_time"] = time.perf_counter()
             return executor(noise, latent_image, sampler, sigmas, denoise_mask, new_callback, disable_pbar, seed, latent_shapes=latent_shapes)
         finally:
+            for _bh in block_handles:
+                try:
+                    _bh.remove()
+                except Exception:
+                    pass
+            block_handles.clear()
             pool.shutdown(wait=True, cancel_futures=False)
+            state["prev_x0"] = None
             for cls, prev in prev_methods:
                 cls.decode_latent_to_preview_image = prev
             if torch.cuda.is_available():
@@ -599,12 +684,12 @@ class CraftyLivePreview:
                 "tiny_vae": (tiny_vaes, {"default": def_tae, "tooltip": "Tiny preview VAE in ComfyUI/models/vae_approx/ (taeh3.safetensors gives instant true-color H3 looping video previews; auto falls back to Latent2RGB)."}),
                 "max_resolution": ("INT", {"default": 1024, "min": 0, "max": 4096, "step": 64, "tooltip": "Maximum preview edge in pixels (1024 is crisp & lightweight; 0 = native size)."}),
                 "preview_frames": ("INT", {"default": 445, "min": 1, "max": 1024, "step": 1, "tooltip": "Max frames decoded per step for looping MP4 preview (1 = single still frame; >1 = animated looping clip)."}),
-                "preview_fps": ("INT", {"default": 24, "min": 1, "max": 60, "step": 1, "tooltip": "Playback FPS for animated preview (auto-synced to audio duration when Audio VAE is connected)."}),
+                "preview_fps": ("INT", {"default": 24, "min": 1, "max": 60, "step": 1, "tooltip": "Frame rate of the film. The preview shows fewer pictures, each a bit longer, so it plays at the speed of the film."}),
                 "jpeg_quality": ("INT", {"default": 80, "min": 30, "max": 100, "step": 1, "tooltip": "Preview compression quality (80 = crisp & fast transport)."}),
                 "suppress_default_preview": ("BOOLEAN", {"default": True, "tooltip": "Hide ComfyUI's tiny built-in sampler thumbnail so only this big Live Preview window updates."}),
             },
             "optional": {
-                "audio_vae": ("VAE", {"tooltip": "Optional Audio VAE — muxes real-time audio into the looping preview and renders a live audio spectrogram."}),
+                "audio_vae": ("VAE", {"tooltip": "Optional Audio VAE. Muxes real-time audio into the looping preview and renders a live audio spectrogram."}),
             },
             "hidden": {
                 "unique_id": "UNIQUE_ID",
@@ -660,6 +745,7 @@ def propagate_live_preview(
     pass_label: str = "",
     step_offset: int = 0,
     total_override: int | None = None,
+    forwards: int = 1,
 ) -> Any:
     """Copy CraftyLivePreview wrapper from src_model onto dst_model with updated pass label & step offset,
     so Pure Clean Finish (steps 7-8/8) and Pass 2 Hi-Res Regen stream seamlessly into the same preview window!"""
@@ -677,7 +763,7 @@ def propagate_live_preview(
         out.add_wrapper_with_key(
             comfy.patcher_extension.WrappersMP.OUTER_SAMPLE,
             PREVIEW_WRAPPER_KEY,
-            base_w.clone_for_pass(pass_label=pass_label, step_offset=step_offset, total_override=total_override),
+            base_w.clone_for_pass(pass_label=pass_label, step_offset=step_offset, total_override=total_override, forwards=forwards),
         )
         return out
     except Exception as exc:

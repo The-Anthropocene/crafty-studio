@@ -6,6 +6,9 @@ venv/
 .DS_Store
 Thumbs.db
 .env
+.env.*
+*.log
+*.tmp
 *.bak
 *.old
 
@@ -14,23 +17,33 @@ dist/
 *.zip
 
 # Runtime user state & personal media (never commit!)
-data/config.json
-data/cast_profiles.json
-data/scenes/
-data/frames/
-data/continuity/
+data/*
+!data/config.example.json
 *.sqlite
 *.sqlite3
 *.safetensors
 *.gguf
 *.mp4
+*.m4v
+*.mov
 *.mkv
 *.webm
+*.avi
 *.wav
+*.mp3
+*.m4a
+*.flac
+*.ogg
 *.png
 *.jpg
 *.jpeg
 *.webp
+*.gif
+*.bmp
+*.tif
+*.tiff
+*.heic
+*.avif
 
 # Whitelist deliberate branding assets only
 !assets/*.png

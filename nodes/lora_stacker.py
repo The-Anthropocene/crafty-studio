@@ -1,13 +1,8 @@
-"""CraftyLoraStacker — Lightweight 4-slot native ComfyUI LoRA stacker (zero overhead on empty slots)."""
+"""CraftyLoraStacker: Lightweight 6-slot native ComfyUI LoRA stacker (zero overhead on empty slots)."""
 
 from __future__ import annotations
 
-import os
-from collections import OrderedDict
 from typing import Any
-
-_LORA_CACHE: OrderedDict[tuple[str, int, int], dict[str, Any]] = OrderedDict()
-_LORA_CACHE_MAX = 8
 
 
 def _list_loras() -> list[str]:
@@ -19,19 +14,11 @@ def _list_loras() -> list[str]:
         return ["None"]
 
 
-def _load_lora_cached(lora_path: str) -> dict[str, Any]:
+def _load_lora(lora_path: str) -> dict[str, Any]:
+    """Nothing is kept here: the last two files used to stay in RAM for good, and the Hi-Res one alone has 2.4 GB."""
     import comfy.utils
 
-    st = os.stat(lora_path)
-    key = (os.path.normcase(os.path.abspath(lora_path)), st.st_mtime_ns, st.st_size)
-    if key in _LORA_CACHE:
-        _LORA_CACHE.move_to_end(key)
-        return _LORA_CACHE[key]
-    sd = comfy.utils.load_torch_file(lora_path, safe_load=True)
-    _LORA_CACHE[key] = sd
-    while len(_LORA_CACHE) > _LORA_CACHE_MAX:
-        _LORA_CACHE.popitem(last=False)
-    return sd
+    return comfy.utils.load_torch_file(lora_path, safe_load=True)
 
 
 def _lora_has_clip_keys(lora_sd: dict[str, Any], clip: Any) -> bool:
@@ -48,10 +35,15 @@ def _lora_has_clip_keys(lora_sd: dict[str, Any], clip: Any) -> bool:
         if not clip_keys:
             return False
         converted = comfy.lora_convert.convert_lora(lora_sd)
-        matched = comfy.lora.load_lora(converted, clip_keys)
+        # This only asks. It would write "lora key not loaded" for every weight of the model as well
+        matched = comfy.lora.load_lora(converted, clip_keys, log_missing=False)
         return bool(matched)
     except Exception:
         return False
+
+
+def _patches(model: Any, clip: Any) -> int:
+    return sum(len(p) for part in (model, getattr(clip, "patcher", None)) for p in (getattr(part, "patches", None) or {}).values())
 
 
 class CraftyLoraStacker:
@@ -96,7 +88,8 @@ class CraftyLoraStacker:
             if not enabled or name in ("None", "(none)", "") or abs(strength) < 1e-6:
                 continue
             lora_path = folder_paths.get_full_path_or_raise("loras", name)
-            lora_sd = _load_lora_cached(lora_path)
+            lora_sd = _load_lora(lora_path)
+            before = _patches(cur_model, cur_clip)
             if cur_clip is not None and _lora_has_clip_keys(lora_sd, cur_clip):
                 # Preserve any instance-level overrides (e.g. Plato's Key) across clip.clone()
                 inst_overrides = {
@@ -109,6 +102,9 @@ class CraftyLoraStacker:
             else:
                 # UNET-only LoRA: pass clip=None so Plato's Key & TE wrappers stay 100% intact!
                 cur_model, _ = comfy.sd.load_lora_for_models(cur_model, None, lora_sd, strength, 0.0)
+            if _patches(cur_model, cur_clip) == before:
+                print(f"[CraftyLoraStacker] Nothing in {name} fits this model, so it changes nothing. Was it made for another one?")
+                continue
             applied.append(f"{name}@{strength:.2f}")
 
         if applied:

@@ -1,4 +1,4 @@
-"""CraftyHiResRegen — Optional pure-Crafty latent Hi-Res / detail-polish second pass.
+"""CraftyHiResRegen: Optional pure-Crafty latent Hi-Res / detail-polish second pass.
 
 Self-contained native ComfyUI implementation:
 - When enabled=False (default), returns (samples,) immediately in 0.000s with zero overhead.
@@ -9,6 +9,7 @@ Self-contained native ComfyUI implementation:
 
 from __future__ import annotations
 
+from functools import partial
 from typing import Any
 
 import torch
@@ -30,15 +31,16 @@ _FALLBACK_SCHEDULERS = [
 
 
 def _scheduler_choices() -> list[str]:
+    """ComfyUI's list, with beta57. Our notes recommend that one for lcm, and it only came with packs like RES4LYF."""
     try:
-        import comfy.samplers
+        from comfy import samplers
 
-        names = list(getattr(comfy.samplers, "SCHEDULER_NAMES", []) or [])
-        if names:
-            return names
-    except Exception:
-        pass
-    return list(_FALLBACK_SCHEDULERS)
+        if "beta57" not in samplers.SCHEDULER_HANDLERS:
+            samplers.SCHEDULER_HANDLERS["beta57"] = samplers.SchedulerHandler(partial(samplers.beta_scheduler, alpha=0.5, beta=0.7))
+            samplers.SCHEDULER_NAMES.append("beta57")
+        return list(samplers.SCHEDULER_NAMES)
+    except Exception:  # not inside ComfyUI
+        return list(_FALLBACK_SCHEDULERS)
 
 
 def _even_latent_dim(size: int, scale_factor: float) -> int:

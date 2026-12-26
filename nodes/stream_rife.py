@@ -1,25 +1,31 @@
 """Crafty Stream Video Tools:
 1. CraftyStreamRIFE: Zero-RAM streaming 4K/5K 48/60fps+ frame interpolation via
    ComfyUI's built-in RIFE 4.26 (FP16) + PyAV 10-bit NVENC + lossless audio mux.
-2. CraftyStreamVSRDecode: Zero-RAM streaming RelayVSR Flash VAE decoder — runs
+2. CraftyStreamVSRDecode: Zero-RAM streaming RelayVSR Flash VAE decoder. Runs
    RelayVSR's frame-by-frame decode_frame() loop directly into 10-bit HEVC NVENC
    (up to 8K 8192x8192 on RTX 3060+) without allocating a 50+ GB CPU RAM tensor.
 """
 
 from __future__ import annotations
 
+import contextlib
 import gc
 import math
 import os
 import shutil
 import subprocess
 import time
-import wave
+from collections.abc import Callable, Iterator
 from fractions import Fraction
+from typing import Any
 
 import numpy as np
 import torch
 import torch.nn.functional as F
+
+from ..adapters.minimax_h3 import _rgb
+from .refine_kernels import few, new_scene, parts_of
+from .video_combine import _encoder_options, _forget, _mux_audio_tensor, _next_output_path, hd_colours
 
 try:
     import av
@@ -47,7 +53,7 @@ except ImportError:  # pragma: no cover - allows standalone unit tests outside C
 _OUTPUT_COLORS = {
     "color_primaries": 1,  # BT.709
     "color_trc": 1,        # BT.709
-    "colorspace": 6,       # SMPTE 170M (what swscale emits for RGB -> YUV)
+    "colorspace": 1,       # BT.709, see hd_colours
     "color_range": 1,      # MPEG / limited
 }
 
@@ -86,13 +92,11 @@ def _pick_encoder(codec_choice: str, width: int = 0, height: int = 0) -> tuple[s
     """Return (ffmpeg_encoder_name, bit_depth, label) with safe fallback.
     H.264 NVENC caps at 4096x4096; auto-upgrades >4K to HEVC NVENC (8192x8192).
     """
-    avail = av.codecs_available
 
-    def _can_open(name: str) -> bool:
-        if name not in avail:
-            return False
+    def _can_open(name: str, bits: int) -> bool:
+        # FFmpeg lists every encoder it was built with, also those the card or its driver lacks, such as AV1 on an RTX 3060
         try:
-            av.Codec(name, "w")
+            _set_up(av.CodecContext.create(name, "w"), name, width or 1920, height or 1080, Fraction(24), bits, 10).open()
             return True
         except Exception:
             return False
@@ -108,42 +112,42 @@ def _pick_encoder(codec_choice: str, width: int = 0, height: int = 0) -> tuple[s
         candidates = [("hevc_nvenc", 10), ("libx265", 10), ("h264_nvenc", 8), ("libx264", 8)]
 
     for enc, bd in candidates:
-        if _can_open(enc):
+        if _can_open(enc, bd):
             return enc, bd, codec_choice
     raise RuntimeError(f"No usable encoder found for {codec_choice}")
 
 
-def _encoder_options(encoder: str, quality: int) -> dict[str, str]:
-    q = int(quality)
+def _set_up(ctx: Any, encoder: str, width: int, height: int, rate: Fraction, bit_depth: int, quality: int) -> Any:
+    ctx.width, ctx.height, ctx.gop_size = width, height, max(1, math.ceil(float(rate)))
+    ctx.framerate, ctx.time_base, ctx.options = rate, 1 / rate, _encoder_options(encoder, quality)
     if encoder.endswith("_nvenc"):
-        if q <= 0:
-            return {"preset": "p5", "tune": "lossless"}
-        return {"preset": "p5", "rc": "constqp", "qp": str(q)}
-    return {"preset": "medium", "crf": str(q)}
-
-
-def _open_output_stream(
-    out_container: av.container.OutputContainer,
-    encoder: str,
-    width: int,
-    height: int,
-    fps: float,
-    bit_depth: int,
-    quality: int,
-):
-    rate = Fraction(float(fps)).limit_denominator(1_000_000)
-    opts = _encoder_options(encoder, quality)
-    stream = out_container.add_stream(encoder, rate=rate, options=opts)
-    stream.width = width
-    stream.height = height
-    stream.codec_context.gop_size = max(1, math.ceil(float(rate)))
-    if encoder.endswith("_nvenc"):
-        stream.pix_fmt = "p010le" if bit_depth == 10 else "nv12"
+        ctx.pix_fmt = "p010le" if bit_depth == 10 else "nv12"
     else:
-        stream.pix_fmt = "yuv420p10le" if bit_depth == 10 else "yuv420p"
+        ctx.pix_fmt = "yuv420p10le" if bit_depth == 10 else "yuv420p"
+    if encoder in ("hevc_nvenc", "libx265"):
+        ctx.codec_tag = "hvc1"  # the only name under which iPhone, Mac and Safari play H.265
     for k, v in _OUTPUT_COLORS.items():
-        setattr(stream.codec_context, k, v)
-    return stream, rate
+        setattr(ctx, k, v)
+    return ctx
+
+
+@contextlib.contextmanager
+def _new_film(path: str, encoder: str, width: int, height: int, fps: float, bit_depth: int, quality: int) -> Iterator[tuple[Any, Any, Fraction]]:
+    """An MP4 to write pictures into: container, video stream and frame rate. Cancelled or failed, the half file goes."""
+    rate = Fraction(float(fps)).limit_denominator(1_000_000)
+    out = av.open(path, mode="w", format="mp4")
+    try:
+        stream = out.add_stream(encoder, rate=rate)
+        _set_up(stream.codec_context, encoder, width, height, rate, bit_depth, quality)
+        yield out, stream, rate
+        for pkt in stream.encode(None):
+            out.mux(pkt)
+        out.close()
+    except BaseException:
+        with contextlib.suppress(Exception):
+            out.close()
+        _forget(path)
+        raise
 
 
 def _is_second_boundary(index: int, rate: Fraction) -> bool:
@@ -163,13 +167,17 @@ def _encode_rgb_array(
     bit_depth: int,
 ) -> None:
     fmt = "rgb48le" if bit_depth == 10 else "rgb24"
-    vframe = av.VideoFrame.from_ndarray(arr, format=fmt)
+    vframe = hd_colours(av.VideoFrame.from_ndarray(arr, format=fmt), stream.codec_context.pix_fmt)
     vframe.pts = frame_idx
     vframe.time_base = Fraction(rate.denominator, rate.numerator)
     if _is_second_boundary(frame_idx, rate):
         vframe.pict_type = PictureType.I
     for pkt in stream.encode(vframe):
         out_container.mux(pkt)
+
+
+# The last touch on a picture that is about to be encoded: [1, H, W, 3] and its number in the film. For CraftyRefineDesk
+Finish = Callable[[torch.Tensor, int], torch.Tensor]
 
 
 def _tensor_to_output_array(t_nchw: torch.Tensor, bit_depth: int) -> np.ndarray:
@@ -194,17 +202,19 @@ def _array_to_gpu_tensor(arr: np.ndarray, bit_depth: int, device, dtype, align: 
     return t
 
 
-def _next_output_path(filename_prefix: str, width: int, height: int, has_audio: bool) -> tuple[str, str]:
-    out_dir, base_name, counter, subfolder, _ = folder_paths.get_save_image_path(
-        filename_prefix, folder_paths.get_output_directory(), width, height
-    )
-    os.makedirs(out_dir, exist_ok=True)
-    suffix = "_audio.mp4" if has_audio else ".mp4"
-    final_path = os.path.join(out_dir, f"{base_name}_{counter:05d}{suffix}")
-    while os.path.exists(final_path):
-        counter += 1
-        final_path = os.path.join(out_dir, f"{base_name}_{counter:05d}{suffix}")
-    return final_path, subfolder
+def _read(frame: Any, bit_depth: int) -> np.ndarray:
+    """A decoded picture as HWC RGB in the depth of the new film: uint16 for 10 bits, else uint8."""
+    arr = _rgb(frame, frame.format.components[0].bits > 8)
+    if bit_depth == 10:
+        return arr.astype(np.uint16) * 257 if arr.dtype == np.uint8 else arr  # 8 bits read as 16 would lose a step of white
+    return arr if arr.dtype == np.uint8 else (arr / np.float32(257)).round().astype(np.uint8)
+
+
+def _thumbnail(arr: np.ndarray) -> torch.Tensor:
+    """HWC uint16/uint8 array -> [3, 32, 32] for new_scene. Every n-th pixel is plenty for that."""
+    n = max(1, min(arr.shape[:2]) // 256)
+    few = torch.from_numpy(arr[::n, ::n].astype(np.float32) / np.iinfo(arr.dtype).max)
+    return F.adaptive_avg_pool2d(few.movedim(-1, 0), 32)
 
 
 def _infer_single(model, img0: torch.Tensor, img1: torch.Tensor, timestep: float, H: int, W: int, cache: dict | None):
@@ -265,104 +275,33 @@ def _infer_tiled_2x2(
     return accum / weight.clamp_min_(1e-6)
 
 
-def _mux_audio_from_file(video_only: str, src_video: str, final_path: str, has_audio: bool) -> bool:
-    """Losslessly mux original audio + faststart via ffmpeg. Returns True if audio muxed."""
-    ffmpeg = shutil.which("ffmpeg")
-    if not ffmpeg:
-        os.replace(video_only, final_path)
-        return False
+def _needs_ffmpeg(has_audio: bool) -> None:
+    if has_audio and not shutil.which("ffmpeg"):
+        raise RuntimeError("Crafty needs ffmpeg on PATH to keep the sound. Install FFmpeg and restart ComfyUI.")
 
-    if has_audio:
-        cmd_copy = [
-            ffmpeg, "-y", "-hide_banner", "-loglevel", "error",
+
+def _mux_audio_from_file(video_only: str, src_video: str, final_path: str, seconds: float) -> None:
+    """Put the sound of `src_video` under a finished picture of `seconds`, as it is where an MP4 player can read it.
+
+    Not with -shortest: once streams are only copied, a sound that ends early takes the last pictures with it."""
+    with av.open(src_video) as src:
+        playable = src.streams.audio[0].codec_context.codec.canonical_name in ("aac", "mp3", "ac3", "eac3", "alac")
+    detail = ""
+    for sound in (["-c:a", "copy"], ["-c:a", "aac", "-b:a", "192k"])[0 if playable else 1:]:
+        res = subprocess.run([
+            shutil.which("ffmpeg") or "ffmpeg", "-y", "-hide_banner", "-loglevel", "error",
             "-i", video_only, "-i", src_video,
             "-map", "0:v:0", "-map", "1:a:0",
-            "-c:v", "copy", "-c:a", "copy",
-            "-shortest", "-movflags", "+faststart",
+            "-c:v", "copy", *sound,
+            "-t", f"{seconds:.6f}", "-movflags", "+faststart",
             final_path,
-        ]
-        res = subprocess.run(cmd_copy, capture_output=True)
+        ], capture_output=True)
         if res.returncode == 0 and os.path.isfile(final_path) and os.path.getsize(final_path) > 0:
             os.remove(video_only)
-            return True
-
-        cmd_aac = [
-            ffmpeg, "-y", "-hide_banner", "-loglevel", "error",
-            "-i", video_only, "-i", src_video,
-            "-map", "0:v:0", "-map", "1:a:0",
-            "-c:v", "copy", "-c:a", "aac", "-b:a", "192k",
-            "-shortest", "-movflags", "+faststart",
-            final_path,
-        ]
-        res2 = subprocess.run(cmd_aac, capture_output=True)
-        if res2.returncode == 0 and os.path.isfile(final_path) and os.path.getsize(final_path) > 0:
-            os.remove(video_only)
-            return True
-
-    cmd_fs = [
-        ffmpeg, "-y", "-hide_banner", "-loglevel", "error",
-        "-i", video_only, "-c:v", "copy", "-movflags", "+faststart", final_path,
-    ]
-    res3 = subprocess.run(cmd_fs, capture_output=True)
-    if res3.returncode == 0 and os.path.isfile(final_path) and os.path.getsize(final_path) > 0:
-        os.remove(video_only)
-    else:
-        os.replace(video_only, final_path)
-    return False
-
-
-def _mux_audio_tensor(video_only: str, audio: dict | None, final_path: str) -> bool:
-    """Mux a ComfyUI AUDIO dict {'waveform': (B, C, T), 'sample_rate': int} into final_path."""
-    ffmpeg = shutil.which("ffmpeg")
-    if not ffmpeg:
-        os.replace(video_only, final_path)
-        return False
-
-    wav_path = None
-    try:
-        if audio is not None and isinstance(audio, dict) and "waveform" in audio:
-            wf = audio["waveform"]
-            sr = int(audio.get("sample_rate", 44100))
-            if wf is not None and wf.numel() > 0:
-                if wf.ndim == 3:
-                    wf = wf[0]  # (C, T)
-                if wf.ndim == 1:
-                    wf = wf.unsqueeze(0)
-                channels = int(wf.shape[0])
-                pcm = (wf.detach().float().cpu().clamp(-1.0, 1.0).T.numpy() * 32767.0).round().astype(np.int16)
-                wav_path = final_path + ".audio.wav"
-                with wave.open(wav_path, "wb") as w:
-                    w.setnchannels(channels)
-                    w.setsampwidth(2)
-                    w.setframerate(sr)
-                    w.writeframes(pcm.tobytes())
-
-                cmd = [
-                    ffmpeg, "-y", "-hide_banner", "-loglevel", "error",
-                    "-i", video_only, "-i", wav_path,
-                    "-map", "0:v:0", "-map", "1:a:0",
-                    "-c:v", "copy", "-c:a", "aac", "-b:a", "192k",
-                    "-shortest", "-movflags", "+faststart",
-                    final_path,
-                ]
-                res = subprocess.run(cmd, capture_output=True)
-                if res.returncode == 0 and os.path.isfile(final_path) and os.path.getsize(final_path) > 0:
-                    os.remove(video_only)
-                    return True
-    finally:
-        if wav_path and os.path.isfile(wav_path):
-            os.remove(wav_path)
-
-    cmd_fs = [
-        ffmpeg, "-y", "-hide_banner", "-loglevel", "error",
-        "-i", video_only, "-c:v", "copy", "-movflags", "+faststart", final_path,
-    ]
-    res2 = subprocess.run(cmd_fs, capture_output=True)
-    if res2.returncode == 0 and os.path.isfile(final_path) and os.path.getsize(final_path) > 0:
-        os.remove(video_only)
-    else:
-        os.replace(video_only, final_path)
-    return False
+            return
+        detail = res.stderr.decode(errors="replace")[-300:]
+    _forget(final_path)
+    raise RuntimeError(f"Could not put the sound back. The picture alone is at {video_only}. {detail}")
 
 
 class CraftyStreamVSRDecode:
@@ -414,6 +353,7 @@ class CraftyStreamVSRDecode:
         filename_prefix: str,
         unload_models_first: bool,
         audio: dict | None = None,
+        finish: Finish | None = None,
     ):
         from comfy.ldm.wan.model_vsr import relay_keyframes
 
@@ -432,6 +372,7 @@ class CraftyStreamVSRDecode:
         keyframes = relay_keyframes(lq_frames)
 
         has_audio = bool(audio is not None and isinstance(audio, dict) and audio.get("waveform") is not None and audio["waveform"].numel() > 0)
+        _needs_ffmpeg(has_audio)
         encoder, bit_depth, _ = _pick_encoder(codec, out_w, out_h)
         final_path, subfolder = _next_output_path(filename_prefix, out_w, out_h, has_audio)
         temp_path = final_path + ".video_only.mp4"
@@ -460,17 +401,16 @@ class CraftyStreamVSRDecode:
             pad_r = width * fsm.latent_stride - lq_width
             pad_b = height * fsm.latent_stride - lq_height
 
-            out_container = av.open(temp_path, mode="w", format="mp4")
-            out_stream, out_rate = _open_output_stream(
-                out_container, encoder, out_w, out_h, frame_rate, bit_depth, quality
-            )
-
             pbar = comfy.utils.ProgressBar(lq_frames)
             tqdm_bar = tqdm(total=lq_frames, desc=f"Crafty Stream VSR ({out_w}x{out_h})", unit="f")
             written = 0
+            # In order and each only once, so that a clip which is still a file can stay there
+            source = (frame for part in parts_of(images, few(lq_height, lq_width)) for frame in part.split(1))
 
             try:
-                with torch.inference_mode():
+                with torch.inference_mode(), _new_film(
+                    temp_path, encoder, out_w, out_h, frame_rate, bit_depth, quality
+                ) as (out_container, out_stream, out_rate):
                     start = fsm.prepare_condition(x[:, :, 0], freqs)
                     for window, (first, last) in enumerate(zip(keyframes, keyframes[1:] or keyframes)):
                         model_management.throw_exception_if_processing_interrupted()
@@ -481,7 +421,9 @@ class CraftyStreamVSRDecode:
                         # Upload 1 LR frame at a time (keeps peak VRAM minimal even at 5K!)
                         for frame_i in range(first, last + 1):
                             model_management.throw_exception_if_processing_interrupted()
-                            lr = images[frame_i:frame_i + 1].to(device=device)[..., :3].movedim(-1, 1).mul_(2.0).sub_(1.0)
+                            if window == 0 or frame_i > first:  # else it is the last one of the window before
+                                lq = next(source)
+                            lr = lq.to(device=device)[..., :3].movedim(-1, 1).mul(2.0).sub_(1.0)
                             if pad_r > 0 or pad_b > 0:
                                 lr = F.pad(lr, (0, pad_r, 0, pad_b), mode="replicate")
                             decoded, history = fsm.decode_frame(lr, x.dtype, freqs, freqs_past, condition, history, detail)
@@ -489,6 +431,8 @@ class CraftyStreamVSRDecode:
 
                             if window == 0 or frame_i > first:
                                 frame_01 = decoded[..., :out_h, :out_w].add_(1.0).div_(2.0).clamp_(0.0, 1.0)
+                                if finish is not None:
+                                    frame_01 = finish(frame_01.movedim(1, -1), written).movedim(-1, 1)
                                 arr = _tensor_to_output_array(frame_01, bit_depth)
                                 del frame_01
                                 _encode_rgb_array(out_container, out_stream, out_rate, arr, written, bit_depth)
@@ -500,17 +444,13 @@ class CraftyStreamVSRDecode:
                         # Release past window condition & history cleanly
                         del condition, history
                         start = end
-
-                    for pkt in out_stream.encode(None):
-                        out_container.mux(pkt)
             finally:
                 tqdm_bar.close()
-                out_container.close()
                 del x, freqs, freqs_past
                 gc.collect()
                 model_management.soft_empty_cache()
 
-        audio_muxed = _mux_audio_tensor(temp_path, audio, final_path)
+        audio_muxed = _mux_audio_tensor(temp_path, audio, final_path, video_duration=written / float(frame_rate))
         elapsed = time.perf_counter() - t0
         size_mb = os.path.getsize(final_path) / (1024 * 1024)
         print(
@@ -620,6 +560,7 @@ class CraftyStreamRIFE:
         video_path: str = "",
         vsr_video_path: str = "",
         direct_video_path: str = "",
+        finish: Finish | None = None,
     ):
         chosen = self._pick_source(direct_video_path, video_path, vsr_video_path)
         src_path = _resolve_video_path(chosen)
@@ -639,9 +580,9 @@ class CraftyStreamRIFE:
             if not in_container.streams.video:
                 raise RuntimeError(f"[CraftyStreamRIFE] No video stream in {src_path}")
             in_stream = in_container.streams.video[0]
-            in_stream.thread_type = "AUTO"
-            W = int(in_stream.codec_context.width)
-            H = int(in_stream.codec_context.height)
+            in_stream.codec_context.thread_type = "AUTO"
+            with av.open(src_path) as peek:
+                H, W = _rgb(next(peek.decode(video=0))).shape[:2]  # upright, where the stream itself may lie on its side
             src_fps_frac = in_stream.average_rate or in_stream.guessed_rate or in_stream.base_rate or Fraction(24, 1)
             src_fps = float(src_fps_frac)
             if src_fps <= 0.1 or src_fps > 1000.0:
@@ -649,7 +590,8 @@ class CraftyStreamRIFE:
             est_src_frames = int(in_stream.frames or 0)
             if est_src_frames <= 0 and in_container.duration is not None:
                 est_src_frames = max(2, int(round((in_container.duration / av.time_base) * src_fps)))
-            has_audio = bool(keep_audio and len(in_container.streams.audio) > 0)
+            has_audio = bool(keep_audio and in_container.streams.audio and in_container.streams.audio[0].codec_context)
+            _needs_ffmpeg(has_audio)
 
             if mode.startswith("Multiplier"):
                 mult = max(2, int(multiplier))
@@ -686,7 +628,6 @@ class CraftyStreamRIFE:
             load_mem = (full_mem // 3) if use_tiled else full_mem
             model_management.load_models_gpu([interp_model], memory_required=load_mem)
 
-            read_fmt = "rgb48le" if bit_depth == 10 else "rgb24"
             print(
                 f"[CraftyStreamRIFE] Streaming {os.path.basename(src_path)} ({W}x{H} @ {src_fps:.3g}fps) "
                 f"-> {dst_fps:.3g}fps | encoder={encoder} ({bit_depth}-bit, qp={quality}) "
@@ -697,24 +638,40 @@ class CraftyStreamRIFE:
             pbar = comfy.utils.ProgressBar(est_out_frames)
             tqdm_bar = tqdm(total=est_out_frames, desc=f"Crafty Stream RIFE ({dst_fps:.0f}fps)", unit="f")
 
-            out_container = av.open(temp_path, mode="w", format="mp4")
-            out_stream, out_rate = _open_output_stream(
-                out_container, encoder, W, H, dst_fps, bit_depth, quality
-            )
-
             out_idx = 0
             src_idx = -1
+            cuts = 0
+            prev_small = None
             prev_arr = None
             prev_gpu = None
             feat_cache: dict = {}
 
+            def write(picture: np.ndarray | torch.Tensor) -> None:
+                nonlocal out_idx
+                if finish is not None:
+                    if isinstance(picture, np.ndarray):
+                        picture = _array_to_gpu_tensor(picture, bit_depth, device, torch.float32, 1)
+                    picture = finish(picture.movedim(1, -1), out_idx).movedim(-1, 1)
+                if isinstance(picture, torch.Tensor):
+                    picture = _tensor_to_output_array(picture, bit_depth)
+                _encode_rgb_array(out_container, out_stream, out_rate, picture, out_idx, bit_depth)
+                out_idx += 1
+                pbar.update(1)
+                tqdm_bar.update(1)
+
             try:
-                with torch.inference_mode():
+                with torch.inference_mode(), _new_film(
+                    temp_path, encoder, W, H, dst_fps, bit_depth, quality
+                ) as (out_container, out_stream, out_rate):
                     for packet in in_container.demux(in_stream):
                         for frame in packet.decode():
                             model_management.throw_exception_if_processing_interrupted()
-                            curr_arr = frame.to_ndarray(format=read_fmt)
+                            curr_arr = _read(frame, bit_depth)
                             src_idx += 1
+                            curr_small = _thumbnail(curr_arr)
+                            cut = prev_small is not None and new_scene(prev_small, curr_small)
+                            cuts += cut
+                            prev_small = curr_small
 
                             if src_idx == 0:
                                 prev_arr = curr_arr
@@ -733,10 +690,10 @@ class CraftyStreamRIFE:
                                 model_management.throw_exception_if_processing_interrupted()
                                 t = max(0.0, min(1.0, s - pair_i))
 
-                                if t < 1e-4:
-                                    _encode_rgb_array(out_container, out_stream, out_rate, prev_arr, out_idx, bit_depth)
-                                elif t > 1.0 - 1e-4:
-                                    _encode_rgb_array(out_container, out_stream, out_rate, curr_arr, out_idx, bit_depth)
+                                if t > 1.0 - 1e-4:
+                                    write(curr_arr)
+                                elif t < 1e-4 or cut:  # nothing lies between two scenes, so the old one stays until the cut
+                                    write(prev_arr)
                                 else:
                                     if use_tiled:
                                         pred = _infer_tiled_2x2(
@@ -747,13 +704,8 @@ class CraftyStreamRIFE:
                                             curr_gpu = _array_to_gpu_tensor(curr_arr, bit_depth, device, dtype, align)
                                             feat_cache["img1"] = inference_model.extract_features(curr_gpu)
                                         pred = _infer_single(inference_model, prev_gpu, curr_gpu, t, H, W, feat_cache)
-                                    arr_out = _tensor_to_output_array(pred, bit_depth)
+                                    write(pred)
                                     del pred
-                                    _encode_rgb_array(out_container, out_stream, out_rate, arr_out, out_idx, bit_depth)
-
-                                out_idx += 1
-                                pbar.update(1)
-                                tqdm_bar.update(1)
 
                             prev_arr = curr_arr
                             if not use_tiled:
@@ -763,17 +715,11 @@ class CraftyStreamRIFE:
                                 prev_gpu = curr_gpu
                                 feat_cache["img0"] = feat_cache.pop("img1")
 
-                    if prev_arr is not None:
-                        _encode_rgb_array(out_container, out_stream, out_rate, prev_arr, out_idx, bit_depth)
-                        out_idx += 1
-                        pbar.update(1)
-                        tqdm_bar.update(1)
-
-                for pkt in out_stream.encode(None):
-                    out_container.mux(pkt)
+                    # The last picture stays as long as every other one, or the film ends before its sound
+                    while prev_arr is not None and out_idx < max(1, round((src_idx + 1) / ratio)):
+                        write(prev_arr)
             finally:
                 tqdm_bar.close()
-                out_container.close()
                 feat_cache.clear()
                 prev_gpu = None
                 prev_arr = None
@@ -784,12 +730,15 @@ class CraftyStreamRIFE:
         finally:
             in_container.close()
 
-        audio_muxed = _mux_audio_from_file(temp_path, src_path, final_path, has_audio)
+        if has_audio:
+            _mux_audio_from_file(temp_path, src_path, final_path, out_idx / dst_fps)
+        else:
+            _mux_audio_tensor(temp_path, None, final_path)
         elapsed = time.perf_counter() - t0
         size_mb = os.path.getsize(final_path) / (1024 * 1024)
         print(
             f"[CraftyStreamRIFE] Done: {final_path} | {out_idx}f @ {dst_fps:.3g}fps "
-            f"({out_idx / max(elapsed, 1e-3):.1f} enc-fps, {elapsed:.1f}s, {size_mb:.1f} MB, audio={audio_muxed})"
+            f"({out_idx / max(elapsed, 1e-3):.1f} enc-fps, {elapsed:.1f}s, {size_mb:.1f} MB, cuts={cuts}, audio={has_audio})"
         )
 
         ui = {

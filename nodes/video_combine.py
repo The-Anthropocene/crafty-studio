@@ -1,4 +1,4 @@
-"""CraftyVideoCombine — Zero-RAM streaming 10-bit NVENC video encoder with audio muxing.
+"""CraftyVideoCombine: Zero-RAM streaming 10-bit NVENC video encoder with audio muxing.
 
 Modeled on CraftyStreamRIFE's proven PyAV 10-bit NVENC streaming pattern, with a clean
 ffmpeg rawvideo stdin pipe fallback when PyAV is unavailable.
@@ -6,24 +6,39 @@ ffmpeg rawvideo stdin pipe fallback when PyAV is unavailable.
 
 from __future__ import annotations
 
+import contextlib
 import gc
+import itertools
 import math
 import os
+import re
 import shutil
 import subprocess
 import time
 import wave
+from collections.abc import Callable
 from fractions import Fraction
-from typing import Any
+from typing import Any, NamedTuple
 
 import numpy as np
 import torch
 from PIL import Image
 
+from .frame_stream import each_frame
+from .stage_memory import put_everything_away
+
+try:
+    from comfy.model_management import InterruptProcessingException
+except Exception:  # not inside ComfyUI
+    class InterruptProcessingException(Exception):  # type: ignore[no-redef]
+        pass
+
+_NOT_THE_ENCODER = (torch.OutOfMemoryError, InterruptProcessingException)  # another encoder would not help with these
+
 _OUTPUT_COLORS = {
     "color_primaries": 1,  # BT.709
     "color_trc": 1,        # BT.709
-    "colorspace": 6,       # SMPTE 170M (matches swscale RGB->YUV conversion)
+    "colorspace": 1,       # BT.709, see hd_colours
     "color_range": 1,      # MPEG / limited
 }
 
@@ -33,6 +48,14 @@ _CODEC_CHOICES = [
     "H.264 (8-bit NVENC)",
     "H.265 (libx265 CPU)",
 ]
+
+
+def hd_colours(frame: Any, pix_fmt: str) -> Any:
+    """RGB to YUV the way HD video does it. Left alone, FFmpeg takes the formula for SD. Players that read the colour tag
+    get that right, and editors that expect HD from an HD file show skin and greens slightly wrong."""
+    from av.video.reformatter import ColorRange, Colorspace
+
+    return frame.reformat(format=pix_fmt, dst_colorspace=Colorspace.ITU709, dst_color_range=ColorRange.MPEG)
 
 
 def _pyav_encoder_candidates(codec_choice: str, width: int, height: int) -> list[tuple[str, int]]:
@@ -75,12 +98,16 @@ def _pick_pyav_encoder(codec_choice: str, width: int, height: int) -> tuple[str,
     return _pyav_encoder_candidates(codec_choice, width, height)[0]
 
 
+# AV1 counts to 255 where H.265 counts to 51. Each pair has the same quantiser step at 10 bits. The same number would double the file.
+_AV1_QUALITY = ((1, 5, 10, 15, 20, 25, 30, 35, 40, 45, 51), (7, 11, 18, 30, 50, 86, 123, 157, 188, 219, 255))
+
+
 def _encoder_options(encoder: str, quality: int) -> dict[str, str]:
     q = int(quality)
     if encoder.endswith("_nvenc"):
         if q <= 0:
             return {"preset": "p5", "tune": "lossless"}
-        return {"preset": "p5", "rc": "constqp", "qp": str(q)}
+        return {"preset": "p5", "rc": "constqp", "qp": str(round(np.interp(q, *_AV1_QUALITY)) if encoder.startswith("av1") else q)}
     return {"preset": "medium", "crf": str(q)}
 
 
@@ -93,15 +120,19 @@ def _is_second_boundary(index: int, rate: Fraction) -> bool:
 
 
 def _next_output_path(filename_prefix: str, width: int, height: int, has_audio: bool) -> tuple[str, str]:
+    """Always in ComfyUI's output folder, where the player finds it, and without what Windows refuses in a name.
+    The film is rendered by now, so no prefix may fail here."""
+    parts = re.split(r"[\\/]+", re.sub(r"^[A-Za-z]:", "", filename_prefix))
+    prefix = "/".join(re.sub(r'[<>:"|?*]', "_", part) for part in parts if part.strip(". ")) or "video"
     try:
         import folder_paths
 
         out_dir, base_name, counter, subfolder, _ = folder_paths.get_save_image_path(
-            filename_prefix, folder_paths.get_output_directory(), width, height
+            prefix, folder_paths.get_output_directory(), width, height
         )
     except Exception:
         out_dir = os.path.abspath("./output")
-        base_name = os.path.basename(filename_prefix) or "crafty_video"
+        base_name = os.path.basename(prefix)
         counter = 1
         subfolder = ""
 
@@ -114,10 +145,17 @@ def _next_output_path(filename_prefix: str, width: int, height: int, has_audio: 
     return final_path, subfolder
 
 
-def _save_png_frame(frame_hwc: torch.Tensor, dst_path: str) -> None:
-    arr = (frame_hwc[..., :3].detach().float().clamp(0.0, 1.0).cpu().numpy() * 255.0).round().astype(np.uint8)
+def _forget(path: str) -> None:
+    with contextlib.suppress(OSError):
+        os.remove(path)
+
+
+def _save_png_frame(frame: np.ndarray, dst_path: str) -> None:
+    """Saves a frame the way the encoder got it: 16 bits per colour for a 10-bit video, else 8."""
+    if frame.dtype == np.uint16:
+        frame = (frame / np.float32(257)).round().astype(np.uint8)
     os.makedirs(os.path.dirname(dst_path), exist_ok=True)
-    Image.fromarray(arr, mode="RGB").save(dst_path, format="PNG")
+    Image.fromarray(frame, mode="RGB").save(dst_path, format="PNG")
 
 
 def _probe_video_duration_sec(video_path: str) -> float | None:
@@ -142,8 +180,10 @@ def _mux_audio_tensor(
     final_path: str,
     trim_audio_sec: float = 0.0,
     video_duration: float | None = None,
+    fit: bool = False,
 ) -> bool:
-    """Mux ComfyUI AUDIO dict {'waveform': (B, C, T), 'sample_rate': int} into final_path (AAC 192k)."""
+    """Mux ComfyUI AUDIO dict {'waveform': (B, C, T), 'sample_rate': int} into final_path (AAC 192k).
+    With `fit`, sound that is a few milliseconds shorter or longer than the pictures plays that much slower or faster."""
     ffmpeg = shutil.which("ffmpeg")
     needs_audio = bool(isinstance(audio, dict) and audio.get("waveform") is not None
                        and audio["waveform"].numel() > 0)
@@ -182,6 +222,9 @@ def _mux_audio_tensor(
                     # Exact duration match: pad short tails and trim long tails to exact video duration
                     # without -shortest (which drops the final 1024-sample AAC packet -> -16ms short).
                     af_chain = f"apad=whole_dur={target_dur:.6f},atrim=0:{target_dur:.6f}"
+                    seconds = wf.shape[-1] / sr
+                    if fit and 1e-4 < abs(target_dur - seconds) < 0.02:
+                        af_chain = f"asetrate=1000000,aresample={round(1e6 * target_dur / seconds)},asetrate={sr},{af_chain}"
                     cmd = [
                         ffmpeg, "-y", "-hide_banner", "-loglevel", "error",
                         "-i", video_only, "-i", wav_path,
@@ -229,6 +272,44 @@ def _mux_audio_tensor(
     return False
 
 
+class _Written(NamedTuple):
+    encoder: str
+    bit_depth: int
+    frames: int
+    first: np.ndarray
+    last: np.ndarray
+
+
+def _feed(images: torch.Tensor, skip: int, out_w: int, out_h: int, bit_depth: int, write: Callable[[np.ndarray], None]) -> tuple[int, np.ndarray, np.ndarray]:
+    """Hand every frame after the first `skip` to an encoder, one at a time. Says how many, and the first and last for the PNGs."""
+    try:
+        import comfy.utils
+
+        bar = comfy.utils.ProgressBar(int(images.shape[0]))
+    except Exception:  # not inside ComfyUI
+        bar = None
+    seen, ends = 0, {}
+
+    def take(frame: torch.Tensor) -> None:
+        nonlocal seen
+        seen += 1
+        if bar is not None:
+            bar.update(1)
+        if seen <= skip:
+            return
+        frame = frame[:out_h, :out_w, :3].detach().float().clamp(0.0, 1.0)
+        if bit_depth == 10:
+            pixels = (frame * 65535.0).round().to(torch.int32).cpu().numpy().astype(np.uint16)
+        else:
+            pixels = (frame * 255.0).round().to(torch.uint8).cpu().numpy()
+        write(pixels)
+        ends.setdefault("first", pixels)
+        ends["last"] = pixels
+
+    each_frame(images, take)
+    return seen - skip, ends["first"], ends["last"]
+
+
 def _stream_encode_pyav(
     images: torch.Tensor,
     start_idx: int,
@@ -236,11 +317,11 @@ def _stream_encode_pyav(
     codec: str,
     quality: int,
     frame_rate: float,
-) -> tuple[str, int, int]:
+) -> _Written:
     import av
     from av.video.frame import PictureType
 
-    total_frames, h, w = int(images.shape[0]), int(images.shape[1]), int(images.shape[2])
+    h, w = int(images.shape[1]), int(images.shape[2])
     # Ensure even spatial dimensions for YUV420 / P010LE
     out_w = w - (w % 2)
     out_h = h - (h % 2)
@@ -252,38 +333,42 @@ def _stream_encode_pyav(
         out_container = av.open(temp_path, mode="w", format="mp4")
         try:
             stream = out_container.add_stream(encoder, rate=rate, options=_encoder_options(encoder, quality))
-            stream.width = out_w
-            stream.height = out_h
-            stream.codec_context.gop_size = max(1, math.ceil(float(rate)))
+            ctx = stream.codec_context  # PyAV is about to drop these names from the stream itself
+            ctx.width = out_w
+            ctx.height = out_h
+            ctx.gop_size = max(1, math.ceil(float(rate)))
             if encoder.endswith("_nvenc"):
-                stream.pix_fmt = "p010le" if bit_depth == 10 else "nv12"
+                ctx.pix_fmt = "p010le" if bit_depth == 10 else "nv12"
             else:
-                stream.pix_fmt = "yuv420p10le" if bit_depth == 10 else "yuv420p"
+                ctx.pix_fmt = "yuv420p10le" if bit_depth == 10 else "yuv420p"
+            if encoder in ("hevc_nvenc", "libx265"):
+                ctx.codec_tag = "hvc1"  # the only name under which iPhone, Mac and Safari play H.265
             for k, v in _OUTPUT_COLORS.items():
-                setattr(stream.codec_context, k, v)
+                setattr(ctx, k, v)
 
             fmt = "rgb48le" if bit_depth == 10 else "rgb24"
-            written = 0
-            for idx in range(start_idx, total_frames):
-                frame = images[idx, :out_h, :out_w, :3].detach().float().clamp(0.0, 1.0)
-                if bit_depth == 10:
-                    arr = (frame * 65535.0).round().to(torch.int32).cpu().numpy().astype(np.uint16)
-                else:
-                    arr = (frame * 255.0).round().to(torch.uint8).cpu().numpy()
-                vframe = av.VideoFrame.from_ndarray(arr, format=fmt)
-                vframe.pts = written
+            number = itertools.count()
+
+            def write(arr: np.ndarray) -> None:
+                vframe = hd_colours(av.VideoFrame.from_ndarray(arr, format=fmt), ctx.pix_fmt)
+                vframe.pts = next(number)
                 vframe.time_base = Fraction(rate.denominator, rate.numerator)
-                if _is_second_boundary(written, rate):
+                if _is_second_boundary(vframe.pts, rate):
                     vframe.pict_type = PictureType.I
                 for pkt in stream.encode(vframe):
                     out_container.mux(pkt)
-                written += 1
 
+            fed = _feed(images, start_idx, out_w, out_h, bit_depth, write)
             for pkt in stream.encode(None):
                 out_container.mux(pkt)
             out_container.close()
             out_container = None
-            return encoder, bit_depth, written
+            return _Written(encoder, bit_depth, *fed)
+        except _NOT_THE_ENCODER:
+            with contextlib.suppress(Exception):
+                out_container.close()
+            _forget(temp_path)
+            raise
         except Exception as exc:
             last_exc = exc
             if out_container is not None:
@@ -292,11 +377,7 @@ def _stream_encode_pyav(
                 except Exception:
                     pass
                 out_container = None
-            if os.path.isfile(temp_path):
-                try:
-                    os.remove(temp_path)
-                except OSError:
-                    pass
+            _forget(temp_path)
             if idx_cand + 1 < len(candidates):
                 next_enc = candidates[idx_cand + 1][0]
                 print(
@@ -315,13 +396,13 @@ def _stream_encode_ffmpeg_pipe(
     codec: str,
     quality: int,
     frame_rate: float,
-) -> tuple[str, int, int]:
+) -> _Written:
     """Fallback zero-RAM ffmpeg rawvideo pipe if PyAV is unavailable."""
     ffmpeg = shutil.which("ffmpeg")
     if not ffmpeg:
         raise RuntimeError("[CraftyVideoCombine] Neither PyAV nor ffmpeg is available.")
 
-    total_frames, h, w = int(images.shape[0]), int(images.shape[1]), int(images.shape[2])
+    h, w = int(images.shape[1]), int(images.shape[2])
     out_w = w - (w % 2)
     out_h = h - (h % 2)
 
@@ -341,7 +422,8 @@ def _stream_encode_ffmpeg_pipe(
         cmd = [
             ffmpeg, "-y", "-hide_banner", "-loglevel", "error",
             "-f", "rawvideo", "-pix_fmt", pix_in, "-s", f"{out_w}x{out_h}", "-r", f"{frame_rate}", "-i", "-",
-            "-c:v", enc, "-pix_fmt", pix_out,
+            "-vf", "scale=out_color_matrix=bt709:out_range=tv", "-c:v", enc, "-pix_fmt", pix_out,
+            "-colorspace", "bt709", "-color_primaries", "bt709", "-color_trc", "bt709", "-color_range", "tv",
         ]
         if enc.endswith("_nvenc"):
             cmd.extend(["-preset", "p5", "-rc", "constqp", "-qp", str(int(quality))])
@@ -350,22 +432,19 @@ def _stream_encode_ffmpeg_pipe(
         cmd.append(temp_path)
 
         proc = subprocess.Popen(cmd, stdin=subprocess.PIPE, stderr=subprocess.PIPE)
-        written = 0
         try:
             assert proc.stdin is not None
-            for idx in range(start_idx, total_frames):
-                frame = images[idx, :out_h, :out_w, :3].detach().float().clamp(0.0, 1.0)
-                if bit_depth == 10:
-                    arr = (frame * 65535.0).round().to(torch.int32).cpu().numpy().astype(np.uint16)
-                else:
-                    arr = (frame * 255.0).round().to(torch.uint8).cpu().numpy()
-                proc.stdin.write(arr.tobytes())
-                written += 1
-            proc.stdin.close()
+            pipe = proc.stdin
+            fed = _feed(images, start_idx, out_w, out_h, bit_depth, lambda arr: pipe.write(arr.tobytes()))
             _, stderr = proc.communicate()
             if proc.returncode == 0 and os.path.isfile(temp_path) and os.path.getsize(temp_path) > 0:
-                return enc, bit_depth, written
+                return _Written(enc, bit_depth, *fed)
             last_err = stderr.decode("utf-8", errors="replace")[:400]
+        except _NOT_THE_ENCODER:
+            proc.kill()
+            proc.wait()
+            _forget(temp_path)
+            raise
         except Exception as exc:
             last_err = str(exc)
             try:
@@ -373,6 +452,28 @@ def _stream_encode_ffmpeg_pipe(
             except Exception:
                 pass
     raise RuntimeError(f"[CraftyVideoCombine] All ffmpeg encoders failed: {last_err}")
+
+
+def _encode(images: torch.Tensor, start_idx: int, temp_path: str, codec: str, quality: int, frame_rate: float) -> _Written:
+    def once() -> _Written:
+        try:
+            return _stream_encode_pyav(images, start_idx, temp_path, codec, quality, frame_rate)
+        except ImportError:
+            return _stream_encode_ffmpeg_pipe(images, start_idx, temp_path, codec, quality, frame_rate)
+
+    try:
+        return once()
+    except torch.OutOfMemoryError:
+        print("[CraftyVideoCombine] The VAE ran out of VRAM. Unloading all models and starting the decode again.")
+    put_everything_away()  # out here, because the error above still holds on to memory
+    try:
+        return once()
+    except torch.OutOfMemoryError as exc:
+        if getattr(getattr(getattr(images, "vae", None), "first_stage_model", None), "noncausal", False):
+            advice = "The Sol VAE holds the whole clip at once. Load minimax_h3_video_vae_int8_convrot instead, which decodes in parts."
+        else:
+            advice = "Every other model was already unloaded. Close other programs that use the graphics card, or choose a smaller size."
+        raise RuntimeError(f"The VAE ran out of VRAM on {images.shape[0]} frames of {images.shape[2]}x{images.shape[1]}. {advice}") from exc
 
 
 class CraftyVideoCombine:
@@ -384,9 +485,9 @@ class CraftyVideoCombine:
             "required": {
                 "images": ("IMAGE", {"tooltip": "Decoded video frames from Crafty H3 Engine."}),
                 "frame_rate": ("FLOAT", {"default": 24.0, "min": 1.0, "max": 240.0, "step": 0.1, "tooltip": "Output playback FPS. Wired from Showrunner Director by default so generation and saved file FPS stay locked."}),
-                "codec": (_CODEC_CHOICES, {"default": _CODEC_CHOICES[0], "tooltip": "Hardware 10-bit NVENC video encoder.\n• AV1 (10-bit NVENC) = best on RTX 40/50 (~25% smaller files & cleaner dark gradients)\n• H.265 (HEVC 10-bit NVENC) = universal playback across phones, TVs & older GPUs\n• H.264 = widest legacy compatibility (8-bit)"}),
-                "quality": ("INT", {"default": 10, "min": 0, "max": 40, "step": 1, "tooltip": "Constant-QP / CRF quality (lower = sharper & larger).\n• 10 = near-lossless archival master\n• 16–20 = crisp web/sharing size\n• 0 = lossless NVENC"}),
-                "filename_prefix": ("STRING", {"default": "Crafty/Showrunner/video", "tooltip": "Subfolder + filename prefix inside ComfyUI/output/ (subfolders auto-create!)."}),
+                "codec": (_CODEC_CHOICES, {"default": _CODEC_CHOICES[0], "tooltip": "Hardware 10-bit NVENC video encoder.\n• AV1 (10-bit NVENC) = needs an RTX 40 or 50, and plays in Chrome, Edge and Firefox\n• H.265 (HEVC 10-bit NVENC) = plays on phones and TVs, and opens in more editors\n• H.264 = widest legacy compatibility (8-bit)"}),
+                "quality": ("INT", {"default": 10, "min": 0, "max": 40, "step": 1, "tooltip": "Constant-QP / CRF quality (lower = sharper & larger). Means about the same in every codec.\n• 10 = near-lossless archival master\n• 16–20 = crisp web/sharing size\n• 0 = lossless NVENC"}),
+                "filename_prefix": ("STRING", {"default": "Crafty/Showrunner/video", "tooltip": "Subfolder + filename prefix inside ComfyUI/output/ (subfolders auto-create!). %date:yyyy-MM-dd% becomes the date."}),
                 "save_first_frame": ("BOOLEAN", {"default": True, "tooltip": "Also save the first clean frame as a PNG alongside the MP4."}),
                 "save_last_frame": ("BOOLEAN", {"default": True, "tooltip": "Also save the last frame as a PNG for easy FL2VA / Vision QC handoff."}),
             },
@@ -405,11 +506,18 @@ class CraftyVideoCombine:
                     "STRING",
                     {
                         "forceInput": True,
-                        "tooltip": "Optional already-streamed 10-bit master path (e.g. from Crafty Refine Zero-RAM RelayVSR/StreamRIFE) — skips re-encoding and previews directly!",
+                        "tooltip": "Optional already-streamed 10-bit master path (e.g. from Crafty Refine Zero-RAM RelayVSR/StreamRIFE). Skips re-encoding and previews directly!",
                     },
                 ),
             },
         }
+
+    @classmethod
+    def VALIDATE_INPUTS(cls, input_types):
+        """Before anything runs. It used to come up when the film was rendered."""
+        if "audio" in input_types and not shutil.which("ffmpeg"):
+            return "Saving sound needs FFmpeg, and it is not on PATH. Install it and restart ComfyUI, or unplug the audio for a silent film."
+        return True
 
     RETURN_TYPES = ("STRING",)
     RETURN_NAMES = ("filename",)
@@ -477,8 +585,8 @@ class CraftyVideoCombine:
             raise ValueError("[CraftyVideoCombine] Received empty images batch.")
 
         total_frames, h, w = int(images.shape[0]), int(images.shape[1]), int(images.shape[2])
-        start_idx = max(0, int(trim_leading_frames))
-        if start_idx == 0 and isinstance(continuity_ctx, dict):
+        start_idx, of_a_take = max(0, int(trim_leading_frames)), isinstance(continuity_ctx, dict)
+        if start_idx == 0 and of_a_take:
             if str(continuity_ctx.get("operation", "")).lower() == "continue":
                 start_idx = max(0, int(continuity_ctx.get("residual_pixel_trim_frames", 0)))
         if start_idx >= total_frames:
@@ -496,26 +604,23 @@ class CraftyVideoCombine:
         temp_path = final_path + ".video_only.mp4"
 
         t0 = time.perf_counter()
-        try:
-            encoder, bit_depth, written = _stream_encode_pyav(
-                images, start_idx, temp_path, codec, quality, frame_rate
-            )
-        except ImportError:
-            encoder, bit_depth, written = _stream_encode_ffmpeg_pipe(
-                images, start_idx, temp_path, codec, quality, frame_rate
-            )
+        encoder, bit_depth, written, first, last = _encode(images, start_idx, temp_path, codec, quality, frame_rate)
 
         trim_audio_sec = (start_idx / float(frame_rate)) if (start_idx > 0 and frame_rate > 0) else 0.0
+        if of_a_take and not trim_leading_frames:
+            # H3 makes sound in pieces of 1/40 s, so a take ends up to 8 ms before or after its last picture, and the next one goes
+            # on from there. Cut where the pictures are cut, every join would repeat or miss a bit, which clicks.
+            trim_audio_sec = round(trim_audio_sec * 40) / 40
         video_dur_sec = (written / float(frame_rate)) if (written > 0 and frame_rate > 0) else None
         audio_muxed = _mux_audio_tensor(
-            temp_path, audio, final_path, trim_audio_sec=trim_audio_sec, video_duration=video_dur_sec
+            temp_path, audio, final_path, trim_audio_sec=trim_audio_sec, video_duration=video_dur_sec, fit=of_a_take
         )
 
         stem = os.path.splitext(final_path)[0]
         if save_first_frame:
-            _save_png_frame(images[start_idx], f"{stem}_first.png")
+            _save_png_frame(first, f"{stem}_first.png")
         if save_last_frame:
-            _save_png_frame(images[-1], f"{stem}_last.png")
+            _save_png_frame(last, f"{stem}_last.png")
 
         elapsed = time.perf_counter() - t0
         size_mb = os.path.getsize(final_path) / (1024 * 1024) if os.path.isfile(final_path) else 0.0

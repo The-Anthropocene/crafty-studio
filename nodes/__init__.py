@@ -2,6 +2,7 @@
 
 from .continuity_node import CraftyContinuityVault
 from .director_node import CraftyShowrunnerDirector
+from .face_pass import CraftyFacePass, CraftyFacePassDraw, CraftyFacePassPhotos
 from .hires_regen import CraftyHiResRegen
 from .live_preview_node import CraftyLivePreview
 from .lora_stacker import CraftyLoraStacker
@@ -25,6 +26,9 @@ NODE_CLASS_MAPPINGS = {
     "CraftySeedControl": CraftySeedControl,
     "CraftyMediaLoader": CraftyMediaLoader,
     "CraftyRefineDesk": CraftyRefineDesk,
+    "CraftyFacePass": CraftyFacePass,
+    "CraftyFacePassPhotos": CraftyFacePassPhotos,
+    "CraftyFacePassDraw": CraftyFacePassDraw,
     "CraftyRefNormalizer": CraftyRefNormalizer,
     "CraftyStreamVSRDecode": CraftyStreamVSRDecode,
     "CraftyStreamRIFE": CraftyStreamRIFE,
@@ -42,6 +46,9 @@ NODE_DISPLAY_NAME_MAPPINGS = {
     "CraftySeedControl": "Crafty Seed Control",
     "CraftyMediaLoader": "Crafty Media Loader (10-bit / Vault)",
     "CraftyRefineDesk": "Crafty Refine Desk (Repair · Stabilise · Enhance · Finish)",
+    "CraftyFacePass": "Crafty Face Pass (Small Faces, Drawn Large)",
+    "CraftyFacePassPhotos": "Crafty Face Pass: photos",
+    "CraftyFacePassDraw": "Crafty Face Pass: drawing",
     "CraftyRefNormalizer": "Crafty Ref Normalizer (Zero-Crop H3 Budget)",
     "CraftyStreamVSRDecode": "Crafty Stream VSR Decode (Zero-RAM 4K/5K)",
     "CraftyStreamRIFE": "Crafty Stream RIFE (Zero-RAM 60fps)",
@@ -59,6 +66,7 @@ __all__ = [
     "CraftySeedControl",
     "CraftyMediaLoader",
     "CraftyRefineDesk",
+    "CraftyFacePass",
     "CraftyRefNormalizer",
     "CraftyStreamVSRDecode",
     "CraftyStreamRIFE",
