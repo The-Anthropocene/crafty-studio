@@ -1147,7 +1147,7 @@ class TestBundledWorkflowInvariants(unittest.TestCase):
         self.assertEqual((saved[1], saved[15], saved[17:]), ("Full Reference", "manual", ["truncate", "separate"]))
 
     def test_v31_primary_workflow_defaults_and_box_shape(self):
-        v31 = REPO_ROOT / "workflows" / "01 - Crafty H3 Video (Pure Crafty v3.1).json"
+        v31 = REPO_ROOT / "workflows" / "01 - Crafty H3 Video (Pure Crafty v3.6).json"
         self.assertTrue(v31.is_file(), "01 v3.1 workflow missing")
         data = json.loads(v31.read_text(encoding="utf-8"))
         for n in data["nodes"]:
@@ -1449,7 +1449,7 @@ class TestShowrunnerV36Invariants(unittest.TestCase):
 
     def test_compiler_honors_engine_overrides_and_cap_short_edge(self):
         compiler_mod = importlib.import_module(f"{_PKG_NAME}.compiler")
-        wf_path = REPO_ROOT / "workflows" / "01 - Crafty H3 Video (Pure Crafty v3.1).json"
+        wf_path = REPO_ROOT / "workflows" / "01 - Crafty H3 Video (Pure Crafty v3.6).json"
         fake_oi = {
             "CraftyShowrunnerDirector": {"input": {"required": {"mode": [["REF2VA"]], "prompt": ["STRING"], "duration": ["FLOAT"], "width": ["INT"], "height": ["INT"], "state_json": ["STRING"]}}},
             "CraftyH3SamplerEngine": {"input": {"required": {"enable_hires_regen": ["BOOLEAN"], "regen_target": [["Original", "1080p", "2K"]], "steps": ["INT"]}}},
@@ -1546,7 +1546,7 @@ class TestShowrunnerV36Invariants(unittest.TestCase):
 
     def test_the_studio_reads_a_saved_workflow_like_the_canvas(self):
         parts = importlib.import_module(f"{_PKG_NAME}.compiler").workflow_parts(json.loads(
-            (REPO_ROOT / "workflows" / "01 - Crafty H3 Video (Pure Crafty v3.1).json").read_text(encoding="utf-8")))
+            (REPO_ROOT / "workflows" / "01 - Crafty H3 Video (Pure Crafty v3.6).json").read_text(encoding="utf-8")))
         self.assertEqual((parts["loras"], parts["takes_loras"], parts["canvas"], parts["platos_key"], len(parts["files"])), ([], True, (1376, 768), True, 6), parts)
         self.assertEqual((parts["engine"]["steps"], parts["engine"]["sampler_name"]), (8, "euler"))
 

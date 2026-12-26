@@ -186,7 +186,7 @@ def _detect_default_workflow_path() -> str:
     env_wf = os.environ.get("CRAFTY_WORKFLOW_PATH", "").strip()
     if env_wf:
         return env_wf
-    bundled = APP_DIR / "workflows" / "01 - Crafty H3 Video (Pure Crafty v3.1).json"
+    bundled = APP_DIR / "workflows" / "01 - Crafty H3 Video (Pure Crafty v3.6).json"
     if bundled.is_file():
         return str(bundled)
     return ""

@@ -25,7 +25,7 @@ _spec = importlib.util.spec_from_file_location("crafty_release_audit", str(REPO_
 release_audit = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(release_audit)
 
-WF_01 = "workflows/01 - Crafty H3 Video (Pure Crafty v3.1).json"
+WF_01 = "workflows/01 - Crafty H3 Video (Pure Crafty v3.6).json"
 WF_03 = "workflows/03 - Crafty RefMod Maker (Pure Crafty v3.1).json"
 
 
@@ -94,7 +94,7 @@ class TestReleaseAuditMutants(unittest.TestCase):
     def test_01_mutant_windows_user_path_in_workflow_fails(self):
         with tempfile.TemporaryDirectory() as td:
             root = _make_clean_sandbox(pathlib.Path(td))
-            wf = root / "workflows" / "01 - Crafty H3 Video (Pure Crafty v3.1).json"
+            wf = root / "workflows" / "01 - Crafty H3 Video (Pure Crafty v3.6).json"
             d = json.loads(wf.read_text(encoding="utf-8"))
             d["nodes"][0]["widgets_values"][0] += " C:" + "\\Users\\alice\\Desktop\\secret.png"
             wf.write_text(json.dumps(d), encoding="utf-8")
@@ -134,7 +134,7 @@ class TestReleaseAuditMutants(unittest.TestCase):
     def test_05_mutant_non_sterile_lora_slot_in_workflow_fails(self):
         with tempfile.TemporaryDirectory() as td:
             root = _make_clean_sandbox(pathlib.Path(td))
-            wf = root / "workflows" / "01 - Crafty H3 Video (Pure Crafty v3.1).json"
+            wf = root / "workflows" / "01 - Crafty H3 Video (Pure Crafty v3.6).json"
             d = json.loads(wf.read_text(encoding="utf-8"))
             lora_node = next(n for n in d["nodes"] if n["type"] == "CraftyLoraStacker")
             lora_node["widgets_values_named"]["lora_2"] = "private_custom_style_v2.safetensors"
@@ -145,7 +145,7 @@ class TestReleaseAuditMutants(unittest.TestCase):
     def test_06_mutant_attached_ref_in_director_or_media_loader_fails(self):
         with tempfile.TemporaryDirectory() as td:
             root = _make_clean_sandbox(pathlib.Path(td))
-            wf1 = root / "workflows" / "01 - Crafty H3 Video (Pure Crafty v3.1).json"
+            wf1 = root / "workflows" / "01 - Crafty H3 Video (Pure Crafty v3.6).json"
             d1 = json.loads(wf1.read_text(encoding="utf-8"))
             dir_node = next(n for n in d1["nodes"] if n["type"] == "CraftyShowrunnerDirector")
             dir_node["widgets_values_named"]["refs_json"] = json.dumps([{"label": "Cast 1", "file": "private_photo.jpg"}])
@@ -171,7 +171,7 @@ class TestReleaseAuditMutants(unittest.TestCase):
     def test_08_mutant_broken_workflow_link_fails(self):
         with tempfile.TemporaryDirectory() as td:
             root = _make_clean_sandbox(pathlib.Path(td))
-            wf = root / "workflows" / "01 - Crafty H3 Video (Pure Crafty v3.1).json"
+            wf = root / "workflows" / "01 - Crafty H3 Video (Pure Crafty v3.6).json"
             d = json.loads(wf.read_text(encoding="utf-8"))
             d["links"].append([999, 1, 0, 9999, 0, "IMAGE"])
             wf.write_text(json.dumps(d), encoding="utf-8")

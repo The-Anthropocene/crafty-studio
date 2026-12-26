@@ -95,7 +95,7 @@ pip install -r crafty-studio/requirements.txt
 | `face_check/` *(optional)* | Two files from OpenCV that compare faces. The Studio fetches them when you press **Check faces** or **Fix faces** | 39 MB |
 
 ### 4. Load `01` & Press Run
-Drag **`workflows/01 - Crafty H3 Video (Pure Crafty v3.1).json`** into ComfyUI, set your prompt/refs/duration in **Showrunner Director**, and press **Run**.
+Drag **`workflows/01 - Crafty H3 Video (Pure Crafty v3.6).json`** into ComfyUI, set your prompt/refs/duration in **Showrunner Director**, and press **Run**.
 
 ---
 
@@ -104,7 +104,7 @@ Drag **`workflows/01 - Crafty H3 Video (Pure Crafty v3.1).json`** into ComfyUI, 
 ### Core Suite (`workflows/`)
 | Workflow | What It Does |
 |---|---|
-| **`01 - Crafty H3 Video (Pure Crafty v3.1).json`** | Main 5-column T2VA / REF2VA / FL2VA video workflow: Plato's Key auto-guard, 6-slot LoRA stacker, live TAEH3 + Noise-ogram preview, Spark-Attn (`exact_kv_and_rows`), Pure Clean Finish, learned-upscaler 1080p/2K Hi-Res Regen, and 10-bit NVENC export |
+| **`01 - Crafty H3 Video (Pure Crafty v3.6).json`** | Main 5-column T2VA / REF2VA / FL2VA video workflow: Plato's Key auto-guard, 6-slot LoRA stacker, live TAEH3 + Noise-ogram preview, Spark-Attn (`exact_kv_and_rows`), Pure Clean Finish, learned-upscaler 1080p/2K Hi-Res Regen, and 10-bit NVENC export |
 | **`02 - Crafty Refine (Repair · Stabilise · Enhance · Finish).json`** | Unified 4-stage float32 finishing desk: live Flat Field & Strong Weave split-viewer tuner, Temporal Deflicker, in-memory 10-bit RTX Denoise → Deblur → VSR chain, Zero-RAM RelayVSR 2× streaming, and 10-bit NVENC export |
 | **`03 - Crafty RefMod Maker (Pure Crafty v3.1).json`** | Clean 4-column character/style `.safetensors` RefMod extractor using full FP16 Video VAE + Frame-1 sanity preview |
 | **`04 - Crafty Video Ref Prep (Trim · Restore · Normalize).json`** | Zero-crop float32 aspect-preserving H3 reference clip prepper with causal `17k + 5` frame snapping and H3 token cost reporting |
