@@ -1,4 +1,4 @@
-"""Pure-native ComfyUI MiniMax H3 adapter (zero DaSiWa dependency).
+"""Pure-native ComfyUI MiniMax H3 adapter.
 
 Drives ComfyUI's built-in MiniMax H3 nodes directly:
   - MiniMaxH3ReferenceToVideo (REF2VA)
